@@ -13,6 +13,8 @@ export * from './domain/demand';
 export * from './domain/forecast';
 export * from './domain/prediction';
 export * from './domain/recommendations';
+export * from './domain/recommendation-approval';
+export * from './domain/workforce';
 export * from './domain/seed';
 export * from './domain/simulation';
 export * from './schemas';

@@ -11,6 +11,7 @@ import type {
   ServiceCode,
   ServiceSettingsView,
   StaffTicketView,
+  StaffView,
   TicketView,
   UpdateCounterRequest,
   UpdateServiceSettingsRequest,
@@ -47,6 +48,9 @@ export interface DataSource {
   /** Prediction engine output for the rest of today, per interval (default 60 min). */
   forecast(branchId: string, intervalMinutes?: IntervalMinutes): Promise<ForecastView>;
   recommendations(branchId: string): Promise<RecommendationView[]>;
+  /** Branch managers only. Re-checks the advice and staff training before applying. */
+  approveRecommendation(branchId: string, recommendationId: string): Promise<{ recommendation: RecommendationView; counter: CounterView }>;
+  listStaff(branchId: string): Promise<StaffView[]>;
   regionOverview(): Promise<OverviewRow[]>;
 
   demoReset(seed?: number): Promise<{ seed: number }>;

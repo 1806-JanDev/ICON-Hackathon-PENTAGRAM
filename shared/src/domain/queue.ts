@@ -1,6 +1,7 @@
 import { fail } from './errors';
 import { formatTicketNumber } from './services';
 import type { Counter, DemoState, Result, ServiceCode, Ticket, TicketSource, TicketStatus } from './types';
+import { checkTrained } from './workforce';
 
 /**
  * Pure queue operations (design.md section 7). Each takes the current state
@@ -229,25 +230,33 @@ export function setCounterService(state: DemoState, counterId: string, service: 
     return fail('SERVICE_NOT_OFFERED', 'This branch does not offer that service.');
   }
   const capabilities = counter.capabilities.includes(service) ? counter.capabilities : [service, ...counter.capabilities];
+  const untrained = checkTrained(state, counter, [service]);
+  if (untrained) return untrained;
   const next = { ...counter, service, capabilities };
   return ok({ ...state, counters: replaceCounter(state, next) }, next);
 }
 
 /**
- * Sets every service a counter can handle. The list must be non-empty and
- * offered by the branch; if it drops the primary service, the first listed
- * service becomes primary.
+ * Sets every service a counter can handle. The list must be non-empty, offered
+ * by the branch and (when known) within the seated teller's training; if it
+ * drops the primary service, the first listed service becomes primary.
  */
 export function setCounterCapabilities(state: DemoState, counterId: string, services: ServiceCode[]): Result<Counter> {
   const counter = state.counters.find((c) => c.id === counterId);
   if (!counter) return fail('NOT_FOUND', 'Counter not found.');
-  if (counter.currentTicketId) return fail('COUNTER_BUSY', 'Finish the current customer before changing services.');
   const unique = [...new Set(services)];
+  // While serving, services may be added but the current customer's service and the primary must stay.
+  const current = state.tickets.find((t) => t.id === counter.currentTicketId);
+  if (current && (!unique.includes(current.service) || !unique.includes(counter.service))) {
+    return fail('COUNTER_BUSY', 'Finish the current customer before removing services.');
+  }
   if (unique.length === 0) return fail('VALIDATION_FAILED', 'A counter must handle at least one service.');
   const branch = state.branches.find((b) => b.id === counter.branchId);
   if (!unique.every((s) => branch?.services.includes(s))) {
     return fail('SERVICE_NOT_OFFERED', 'This branch does not offer that service.');
   }
+  const untrained = checkTrained(state, counter, unique);
+  if (untrained) return untrained;
   const service = unique.includes(counter.service) ? counter.service : (unique[0] as ServiceCode);
   const next = { ...counter, service, capabilities: unique };
   return ok({ ...state, counters: replaceCounter(state, next) }, next);

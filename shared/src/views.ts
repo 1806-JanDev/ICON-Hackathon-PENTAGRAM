@@ -1,7 +1,8 @@
 import type { IntervalMinutes } from './domain/forecast';
 import { branchMetrics, branchPulse, ticketPosition, type BranchPulse } from './domain/metrics';
 import { predictBranch } from './domain/prediction';
-import { recommend } from './domain/recommendations';
+import { recommendActions, type Recommendation } from './domain/recommendations';
+import { counterOfStaff, staffStatus } from './domain/workforce';
 import { configuredServiceMinutes } from './domain/settings';
 import type { Branch, Counter, DemoState, Ticket } from './domain/types';
 import type {
@@ -13,6 +14,7 @@ import type {
   OverviewRow,
   RecommendationView,
   ServiceSettingsView,
+  StaffView,
   StaffTicketView,
   TicketView,
 } from './schemas';
@@ -100,7 +102,8 @@ export function toCounterView(state: DemoState, counter: Counter): CounterView {
   return {
     id: counter.id,
     label: counter.label,
-    staffLabel: counter.staffName,
+    staffId: counter.staffId,
+    staffLabel: (counter.staffId && state.staff.find((m) => m.id === counter.staffId)?.label) || 'No one seated',
     service: counter.service,
     capabilities: counter.capabilities,
     isOpen: counter.isOpen,
@@ -155,12 +158,43 @@ export function toForecastView(state: DemoState, branchId: string, now: number, 
   };
 }
 
-export function toRecommendations(state: DemoState, branchId: string, now: number): RecommendationView[] {
-  return recommend(
-    branchPulse(state, branchId, now),
-    predictBranch(state, branchId, now, 60),
-    state.counters.filter((c) => c.branchId === branchId),
-  );
+export function toRecommendationView(r: Recommendation, canApprove: boolean): RecommendationView {
+  return {
+    id: r.id,
+    priority: r.priority,
+    kind: r.kind,
+    message: r.message,
+    service: r.service,
+    ...(r.counterId ? { counterId: r.counterId } : {}),
+    ...(r.staffId ? { staffId: r.staffId } : {}),
+    canApprove: canApprove && r.action !== null,
+    reasons: r.reasons,
+    need: {
+      waiting: r.need.waiting,
+      waitMinutes: r.need.waitMinutes,
+      effectiveCounters: r.need.effectiveCounters,
+      requiredCounters: r.need.requiredCounters,
+      gap: r.need.gap,
+    },
+    impact: r.impact,
+  };
+}
+
+/** `canApprove` reflects the caller's role; approval is enforced again on the server. */
+export function toRecommendations(state: DemoState, branchId: string, now: number, canApprove = true): RecommendationView[] {
+  return recommendActions(state, branchId, now).map((r) => toRecommendationView(r, canApprove));
+}
+
+export function toStaffViews(state: DemoState, branchId: string): StaffView[] {
+  return state.staff
+    .filter((s) => s.branchId === branchId)
+    .map((s) => ({
+      id: s.id,
+      label: s.label,
+      qualifications: s.qualifications,
+      status: staffStatus(state, s),
+      counterLabel: counterOfStaff(state, s.id)?.label ?? null,
+    }));
 }
 
 export function toOverviewRow(state: DemoState, branch: Branch, now: number): OverviewRow {

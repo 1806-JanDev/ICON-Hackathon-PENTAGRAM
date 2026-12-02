@@ -1,5 +1,7 @@
 import {
+  approveRecommendation,
   asStaff,
+  can,
   cancelTicket,
   callNext,
   counterQueue,
@@ -21,8 +23,10 @@ import {
   toForecastView,
   toOverviewRow,
   toRecommendations,
+  toRecommendationView,
   toServiceSettings,
   toStaffTicketView,
+  toStaffViews,
   toTicketView,
   transferCurrent,
   updateBranchServiceMinutes,
@@ -98,8 +102,11 @@ export class LocalDataSource implements DataSource {
 
   /** Runs a staff change only if the actor may make it at this branch. */
   private asStaff<T>(branchId: string, permission: StaffPermission, operation: (state: DemoState) => Result<T>): T {
-    const actor = this.actor ?? { role: 'branch-manager', branchId };
-    return this.apply(asStaff(this.state, actor, permission, branchId, operation));
+    return this.apply(asStaff(this.state, this.actorFor(branchId), permission, branchId, operation));
+  }
+
+  private actorFor(branchId: string): StaffActor {
+    return this.actor ?? { role: 'branch-manager', branchId };
   }
 
   private branch(branchId: string) {
@@ -241,7 +248,20 @@ export class LocalDataSource implements DataSource {
 
   async recommendations(branchId: string) {
     this.branch(branchId);
-    return toRecommendations(this.state, branchId, this.clock());
+    return toRecommendations(this.state, branchId, this.clock(), can(this.actorFor(branchId), 'recommendation:approve'));
+  }
+
+  async approveRecommendation(branchId: string, recommendationId: string) {
+    this.branch(branchId);
+    const { recommendation, counter } = this.asStaff(branchId, 'recommendation:approve', (s) =>
+      approveRecommendation(s, branchId, recommendationId, this.clock()),
+    );
+    return { recommendation: toRecommendationView(recommendation, true), counter: toCounterView(this.state, counter) };
+  }
+
+  async listStaff(branchId: string) {
+    this.branch(branchId);
+    return toStaffViews(this.state, branchId);
   }
 
   async regionOverview() {

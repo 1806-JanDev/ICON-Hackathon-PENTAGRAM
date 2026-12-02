@@ -111,12 +111,13 @@ describe('manager dashboard', () => {
     expect(await screen.findByText('Counter 1 now serves Bills payment.')).toBeInTheDocument();
   });
 
-  it('shows the forecast and applies a recommendation (R8, R9)', async () => {
+  it('explains a recommendation and applies it only after the manager approves', async () => {
     const user = userEvent.setup();
-    const state = emptyState([
-      counter({ id: 'c1' }),
-      counter({ id: 'c2', label: 'Counter 2', isOpen: false }),
-    ]);
+    const state = emptyState([counter({ id: 'c1' }), counter({ id: 'c2', label: 'Counter 2', isOpen: false })]);
+    state.staff = [
+      { id: 's1', branchId: 'b1', label: 'Floater Test', qualifications: ['bills-payment'], onBreak: false },
+      { id: 's2', branchId: 'b1', label: 'New Hire Test', qualifications: null, onBreak: false },
+    ];
     const now = Date.now();
     state.tickets = Array.from({ length: 3 }, (_, i) => ({
       id: `t${i}`, token: `${i}`.repeat(32), deviceId: null, branchId: 'b1', service: 'bills-payment' as const, number: i + 1,
@@ -124,12 +125,17 @@ describe('manager dashboard', () => {
     }));
     renderApp('/manager?branch=b1', state);
 
-    expect(await screen.findByText('Forecast for the rest of today')).toBeInTheDocument();
-    const rec = await screen.findByText('3 waiting for Bills payment with no counter. Open Counter 2 for Bills payment.');
-    await user.click(within(rec.closest('li')!).getByRole('button', { name: 'Apply' }));
-    expect(await screen.findByText(/Applied:/)).toBeInTheDocument();
+    const rec = (await screen.findByText('Open Counter 2 for Bills payment with Floater Test.')).closest('li')!;
+    expect(within(rec).getByText(/Bills payment: 3 waiting and no counter can serve them/)).toBeInTheDocument();
+    expect(within(rec).getByText('Not proposed: New Hire Test (training not recorded).')).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'Counter 2 open' })).toHaveAttribute('aria-checked', 'false');
+
+    await user.click(within(rec).getByRole('button', { name: 'Review and approve' }));
+    await user.click(within(rec).getByRole('button', { name: 'Approve' }));
+    expect(await screen.findByText(/Approved: Open Counter 2/)).toBeInTheDocument();
     expect(screen.getByRole('switch', { name: 'Counter 2 open' })).toHaveAttribute('aria-checked', 'true');
     expect(screen.getByLabelText('Counter 2 service')).toHaveValue('bills-payment');
+    expect(await screen.findByText('Training not recorded · not recommended')).toBeInTheDocument();
   });
 
   it('saves a branch service time (configurable durations)', async () => {

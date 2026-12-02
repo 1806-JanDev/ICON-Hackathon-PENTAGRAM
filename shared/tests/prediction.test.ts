@@ -57,7 +57,7 @@ describe('low-demand scenario: 2 arrivals per hour, 2 counters', () => {
   it('shows low utilisation, no queue and no wait', () => {
     // 2 x 9 min / (2 counters x 60 min) = 0.15
     expect(p.intervals[0]).toMatchObject({ utilization: 0.15, load: 'low', projectedQueue: 0, projectedWaitMinutes: 0, countersNeeded: 1 });
-    expect(p.now).toEqual({ waiting: 0, estimatedWaitMinutes: 0 });
+    expect(p.now).toEqual({ waiting: 0, estimatedWaitMinutes: 0, avgServiceMinutes: 9 });
   });
 
   it('expects 180 counter-minutes of work for the day', () => {
@@ -84,7 +84,7 @@ describe('normal scenario: 8 arrivals per hour, 2 counters', () => {
     const withLine = pawning(scenario(8, 2, { tickets: waitingTickets(4, at(7, 55)) }));
     expect(withLine.basis.startQueue).toBe(4);
     expect(withLine.intervals[0]).toMatchObject({ projectedQueue: 4, projectedWaitMinutes: 18, workloadMinutes: 108 });
-    expect(withLine.now).toEqual({ waiting: 4, estimatedWaitMinutes: 18 }); // 4 x 9 / 2
+    expect(withLine.now).toEqual({ waiting: 4, estimatedWaitMinutes: 18, avgServiceMinutes: 9 }); // 4 x 9 / 2
   });
 });
 

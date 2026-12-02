@@ -15,7 +15,7 @@ import {
 } from '@/components/ui';
 import { formatHour, formatMinutes, formatWait } from '@/lib/format';
 import { errorMessage } from '@/services/data-source';
-import { useBranches, useCounterAction, useDashboard, useRecommendations, type CounterAction } from '@/services/queries';
+import { useApproveRecommendation, useBranches, useCounterAction, useDashboard, useRecommendations, type CounterAction } from '@/services/queries';
 import { BranchPicker } from '../shared/BranchPicker';
 import { CapabilityPicker } from '../shared/CapabilityPicker';
 import { QueryState } from '../shared/QueryState';
@@ -23,6 +23,7 @@ import { useBranchParam } from '../shared/useBranchParam';
 import { ForecastPanel } from './ForecastPanel';
 import { RecommendationList } from './RecommendationList';
 import { ServiceSettingsCard } from './ServiceSettingsCard';
+import { StaffPanel } from './StaffPanel';
 
 export function BranchDashboardPage() {
   const branches = useBranches();
@@ -43,6 +44,7 @@ interface DashboardProps {
 function Dashboard({ branches, branch, onBranch }: DashboardProps) {
   const dashboard = useDashboard(branch.id);
   const recommendations = useRecommendations(branch.id);
+  const approval = useApproveRecommendation(branch.id);
   const action = useCounterAction(branch.id);
   const { notify } = useToast();
 
@@ -52,10 +54,11 @@ function Dashboard({ branches, branch, onBranch }: DashboardProps) {
       { onSuccess: () => notify(success, 'success'), onError: (e) => notify(errorMessage(e), 'error') },
     );
 
-  const apply = (rec: RecommendationView) => {
-    if (!rec.counterId) return;
-    run(rec.counterId, { kind: 'update', body: { isOpen: true, service: rec.service } }, `Applied: ${rec.message}`);
-  };
+  const approve = (rec: RecommendationView) =>
+    approval.mutate(rec.id, {
+      onSuccess: () => notify(`Approved: ${rec.message}`, 'success'),
+      onError: (e) => notify(errorMessage(e), 'error'),
+    });
 
   return (
     <div>
@@ -82,12 +85,7 @@ function Dashboard({ branches, branch, onBranch }: DashboardProps) {
                 <StatCard label="Avg. service" value={formatMinutes(d.today.avgServiceMinutes)} hint="At the counter" />
               </section>
 
-              <RecommendationList
-                recommendations={recommendations.data ?? []}
-                counters={d.counters}
-                busy={action.isPending}
-                onApply={apply}
-              />
+              <RecommendationList recommendations={recommendations.data ?? []} busy={approval.isPending} onApprove={approve} />
 
               <div className="grid gap-6 xl:grid-cols-2">
                 <Card className="min-w-0">
@@ -193,7 +191,10 @@ function Dashboard({ branches, branch, onBranch }: DashboardProps) {
                 </ul>
               </Card>
 
-              <ServiceSettingsCard branchId={branch.id} />
+              <div className="grid gap-6 xl:grid-cols-2">
+                <StaffPanel branchId={branch.id} />
+                <ServiceSettingsCard branchId={branch.id} />
+              </div>
             </div>
           );
         }}

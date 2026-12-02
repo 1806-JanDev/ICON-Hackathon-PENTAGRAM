@@ -17,6 +17,7 @@ export const queryKeys = {
   dashboard: (branchId: string) => ['dashboard', branchId] as const,
   forecast: (branchId: string, interval: IntervalMinutes) => ['forecast', branchId, interval] as const,
   recommendations: (branchId: string) => ['recommendations', branchId] as const,
+  staff: (branchId: string) => ['staff', branchId] as const,
   overview: ['overview'] as const,
 };
 
@@ -86,6 +87,16 @@ export function useRecommendations(branchId: string | undefined) {
     queryFn: () => source.recommendations(branchId ?? ''),
     enabled: Boolean(branchId),
   });
+}
+
+export function useStaff(branchId: string) {
+  const source = useDataSource();
+  return useQuery({ queryKey: queryKeys.staff(branchId), queryFn: () => source.listStaff(branchId) });
+}
+
+export function useApproveRecommendation(branchId: string) {
+  const source = useDataSource();
+  return useMutation({ mutationFn: (recommendationId: string) => source.approveRecommendation(branchId, recommendationId) });
 }
 
 export function useOverview() {

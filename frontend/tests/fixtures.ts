@@ -21,7 +21,7 @@ export function counter(overrides: Partial<Counter> = {}): Counter {
     service,
     capabilities: [service],
     isOpen: true,
-    staffName: 'Teller Test',
+    staffId: null,
     currentTicketId: null,
     ...overrides,
   };
@@ -29,9 +29,10 @@ export function counter(overrides: Partial<Counter> = {}): Counter {
 
 export function emptyState(counters: Counter[] = [counter()]): DemoState {
   return {
-    version: 3,
+    version: 4,
     branches: [BRANCH],
     counters,
+    staff: [],
     tickets: [],
     lastNumbers: {},
     history: [],
