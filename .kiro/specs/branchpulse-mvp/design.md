@@ -24,6 +24,7 @@ Requirement references look like `R6.7` (Requirement 6, criterion 7), `NFR-2`, `
 | D9 | Data model | **DynamoDB single table** (section 4) | One table per entity | APPROVED (Whiz, 2026-12-02) |
 | D10 | Frontend data source during transition | Keep the current in-browser demo store behind a `DataSource` interface with two implementations (`local` and `api`), switched by `VITE_DATA_SOURCE` | Delete local store when API is ready | APPROVED (Whiz, 2026-12-02) |
 | D11 | Call order for counters that handle several services | **Primary-first**: a counter calls its primary service in FIFO order, and serves its backup services (oldest check-in first) only when the primary line is empty. Backup counters add capacity to wait estimates at a configurable share (default 0.5) | Longest-wait: every service the counter handles in one FIFO line (fairer across services, but primary lines get slower). Both are implemented as `settings.callPolicy` | APPROVED (Whiz, 2026-12-02) |
+| D12 | Staff training model | **Per-person qualification records**: each staff member lists the services they are trained for, or `null` when not recorded; unknown is never treated as trained, so the recommendation engine never proposes such staff | Treat a counter's capabilities as its teller's training | APPROVED (Whiz, 2026-12-02) |
 
 ---
 
@@ -186,7 +187,9 @@ type TicketView = {
 | `PATCH /branches/{branchId}/settings` | branch-manager | `{ serviceMinutes: { [service]: number (1–120) \| null } }` (null = use network default) | `ServiceSettings` | E-1, E-3, E-12 | R7 |
 | `GET /branches/{branchId}/dashboard` | branch-manager, area-manager (read) | — | `Dashboard` | E-12 | R7 |
 | `GET /branches/{branchId}/forecast` | branch-manager, area-manager | — | `Forecast` | E-12 | R8 |
-| `GET /branches/{branchId}/recommendations` | branch-manager | — | `Recommendation[]` | E-12 | R9 |
+| `GET /branches/{branchId}/recommendations` | branch-manager | — | `Recommendation[]` (with reasons, need, impact, canApprove) | E-12 | R9 |
+| `POST /branches/{branchId}/recommendations/{recommendationId}/approve` | branch-manager | — | `{ recommendation, counter: CounterView }` | CONFLICT, NOT_QUALIFIED, E-11, E-12 | R9.6 |
+| `GET /branches/{branchId}/staff` | branch-manager | — | `StaffView[]` | E-12 | R9 |
 | `GET /regions/overview` | area-manager | — | `OverviewRow[]` for caller's regions | E-12 | R10 |
 
 ```ts
@@ -356,19 +359,18 @@ Each service result returns its inputs (`basis`), a plain-English `explanation` 
 
 ---
 
-## 9. Recommendation logic (R9)
+## 9. Recommendation logic (R9, D12)
 
-Evaluated on each dashboard poll from live pulse + forecast. Rules in priority order; each produces at most one recommendation per service or counter; output capped at 5 and de-duplicated by counter.
+Pure engine over the hourly prediction (section 8) plus staff training records. Full write-up: `docs/recommendation-engine.md`.
 
-| Priority | Rule | Condition | Message (example) |
-| --- | --- | --- | --- |
-| 1 | Unstaffed line | `waiting(s) > 0` and `openCounters(s) = 0` | "3 waiting for Microinsurance with no counter. Open Counter 5 for Microinsurance." |
-| 1 | Crowded now | `estimatedWait(s) ≥ 30` | "Pawning wait ~42 min. Open Counter 4 for Pawning." (prefer a closed counter, else an idle counter from a service with `waiting = 0`) |
-| 2 | Coming peak | `countersNeeded(nextHour, s) > openCounters(s)` | "Expect ~18 Receive money arrivals at 1 PM. Add 1 counter before 1 PM." |
-| 3 | Idle capacity | counter open, idle, `waiting(its service) = 0`, and another service is Busy/Crowded | "Counter 2 is idle. Move it to Send money (Busy)." |
+1. **High workload:** wait now ≥ 15 min, or people waiting with no capacity, or utilisation ≥ 85% this hour or next.
+2. **Insufficient eligible capacity:** `required = max(countersNeeded(this/next hour), ceil(waiting × m / 15))`; `gap = required − effectiveCounters`. Recommend only when workload is high and `gap > 0`.
+3. **Trained, available staff:** only staff whose `qualifications` are known and include the service. Unknown training (`null`), other training and staff on break are never proposed, and are listed under "Not proposed".
+4. **Adjustments, least disruptive first:** open a closed counter with an available trained teller (+1); add the service as a backup at an open counter whose teller is trained and whose own service is under 85% and 15 min (+backup share); switch an idle counter whose own service can spare it (+1). Each counter and person once; ≤ 2 per service; ≤ 5 total. No candidate → advice only ("call in trained staff").
+5. **Explanation:** ordered reasons (workload, next-hour need, capacity gap, staff choice, staff not proposed).
+6. **Impact:** wait and next-hour utilisation before/after for the service, and for the donor service when a counter is switched.
 
-Counter choice when a rule needs one: (1) a closed counter, lowest label first; (2) an idle open counter whose service has no queue and no forecast need in the next hour. If none exists the message says "No spare counter: consider calling in staff."
-
+**Approval:** `POST /branches/{branchId}/recommendations/{id}/approve`, branch managers only. Re-runs the engine (stale → `CONFLICT`), re-checks training (`NOT_QUALIFIED`), then applies. Nothing is applied automatically. Manual counter changes also refuse services the seated teller is known not to be trained for.
 ---
 
 ## 10. Simulation logic (R12, D4)
