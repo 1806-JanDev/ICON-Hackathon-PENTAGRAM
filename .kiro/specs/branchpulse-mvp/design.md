@@ -23,6 +23,7 @@ Requirement references look like `R6.7` (Requirement 6, criterion 7), `NFR-2`, `
 | D8 | AWS region and account | **ap-southeast-1 (Singapore)**; one team AWS account with IAM Identity Center users and a USD 10 budget alert | ap-southeast-2; personal accounts | APPROVED (Whiz, 2026-12-02) |
 | D9 | Data model | **DynamoDB single table** (section 4) | One table per entity | APPROVED (Whiz, 2026-12-02) |
 | D10 | Frontend data source during transition | Keep the current in-browser demo store behind a `DataSource` interface with two implementations (`local` and `api`), switched by `VITE_DATA_SOURCE` | Delete local store when API is ready | APPROVED (Whiz, 2026-12-02) |
+| D11 | Call order for counters that handle several services | **Primary-first**: a counter calls its primary service in FIFO order, and serves its backup services (oldest check-in first) only when the primary line is empty. Backup counters add capacity to wait estimates at a configurable share (default 0.5) | Longest-wait: every service the counter handles in one FIFO line (fairer across services, but primary lines get slower). Both are implemented as `settings.callPolicy` | AWAITING APPROVAL |
 
 ---
 
@@ -173,19 +174,23 @@ type TicketView = {
 | --- | --- | --- | --- | --- | --- |
 | `GET /staff/me` | any staff | — | `{ role, branchId?, regionIds? }` | E-11 | R11 |
 | `GET /branches/{branchId}/counters` | teller, branch-manager | — | `CounterView[]` | E-11, E-12 | R5, R7.4 |
-| `PATCH /branches/{branchId}/counters/{counterId}` | teller, branch-manager | `{ isOpen?: boolean, service?: ServiceCode }` | `CounterView` | E-1, E-7, E-3 | R5 |
+| `PATCH /branches/{branchId}/counters/{counterId}` | teller, branch-manager | `{ isOpen?: boolean, service?: ServiceCode, capabilities?: ServiceCode[] }` (at least one field) | `CounterView` | E-1, E-7, E-3 | R5 |
 | `POST /branches/{branchId}/counters/{counterId}/call-next` | teller, branch-manager | — | `CounterView` | E-6, E-7, E-8, E-10 | R6.1–6.4, 6.8 |
 | `POST /branches/{branchId}/counters/{counterId}/complete` | teller, branch-manager | — | `CounterView` | E-9, E-10 | R6.5 |
 | `POST /branches/{branchId}/counters/{counterId}/no-show` | teller, branch-manager | — | `CounterView` | E-9, E-10 | R6.6 |
 | `POST /branches/{branchId}/counters/{counterId}/transfer` | teller, branch-manager | `{ toService: ServiceCode }` | `{ counter: CounterView, ticket: StaffTicketView }` | E-1, E-3, E-9 | R6.7 |
 | `GET /branches/{branchId}/queues/{service}` | teller, branch-manager | — | `StaffTicketView[]` (waiting, ordered) | E-12 | R6.9 |
+| `GET /branches/{branchId}/counters/{counterId}/queue` | teller, branch-manager | — | `StaffTicketView[]` in this counter's call order (section 7) | E-12 | R6.9 |
+| `PATCH /branches/{branchId}/tickets/{ticketId}` | teller, branch-manager | `{ status: 'cancelled' \| 'served' \| 'no-show' \| 'waiting' }` | `StaffTicketView` | E-1, E-2, CONFLICT, E-12 | R6 |
+| `GET /branches/{branchId}/settings` | teller, branch-manager | — | `ServiceSettings` | E-12 | R7 |
+| `PATCH /branches/{branchId}/settings` | branch-manager | `{ serviceMinutes: { [service]: number (1–120) \| null } }` (null = use network default) | `ServiceSettings` | E-1, E-3, E-12 | R7 |
 | `GET /branches/{branchId}/dashboard` | branch-manager, area-manager (read) | — | `Dashboard` | E-12 | R7 |
 | `GET /branches/{branchId}/forecast` | branch-manager, area-manager | — | `Forecast` | E-12 | R8 |
 | `GET /branches/{branchId}/recommendations` | branch-manager | — | `Recommendation[]` | E-12 | R9 |
 | `GET /regions/overview` | area-manager | — | `OverviewRow[]` for caller's regions | E-12 | R10 |
 
 ```ts
-type CounterView = { id: string; label: string; staffLabel: string; service: ServiceCode; isOpen: boolean;
+type CounterView = { id: string; label: string; staffLabel: string; service: ServiceCode; capabilities: ServiceCode[]; isOpen: boolean;
                      current: StaffTicketView | null };
 type StaffTicketView = { id: string; displayNumber: string; service: ServiceCode; status: TicketStatus;
                          source: 'app' | 'walk-in'; createdAt: string; calledAt: string | null };
@@ -197,6 +202,8 @@ type Forecast = { generatedAt: string; confidence: 'normal' | 'low';
                            projectedQueue: number; projectedWaitMinutes: number | null; countersNeeded: number }[] };
 type Recommendation = { id: string; priority: 1 | 2 | 3; kind: 'open-counter' | 'assign-service' | 'move-counter' | 'add-ahead';
                         message: string; counterId?: string; service: ServiceCode };
+type ServiceSettings = { branchId: string; services: { service: ServiceCode; minutes: number;
+                         source: 'branch' | 'network'; networkMinutes: number }[] };
 ```
 
 ### 5.3 Demo routes — demo/dev stages only (SR-13)
@@ -249,6 +256,8 @@ stateDiagram-v2
   serving --> served: complete
   serving --> no_show: no-show
   serving --> waiting: transfer (new service, keeps createdAt)
+  serving --> waiting: staff "back to line" (keeps createdAt)
+  waiting --> cancelled: staff removes
   served --> [*]
   no_show --> [*]
   cancelled --> [*]
@@ -264,15 +273,27 @@ Cognito hosted UI or Amplify `Authenticator` → ID token in memory (Amplify lib
 
 ---
 
+Staff status changes (`PATCH /tickets/{ticketId}`) are limited to `STAFF_TICKET_TRANSITIONS`: waiting → cancelled; serving → served, no-show or waiting. Anything else is `CONFLICT`. Calling a customer always goes through call-next so a counter is assigned.
+
+**Authorization (SR-6):** every staff change runs through `asStaff(state, actor, permission, branchId, op)` in `shared/`. Permissions: teller = operate counter, configure counter, update ticket; branch manager = all, plus settings and dashboard; area manager = dashboard read only. Tellers and branch managers are scoped to their `branchId`, area managers to their `regionIds`. The Lambda handlers call the same function with the Cognito claims; the local data source uses a demo branch-manager actor until sign-in (task 23).
+
 ## 7. Queue algorithm
 
-**Discipline:** strict FIFO per `(branch, service)` by `createdAt`, ties by `ticketId`. Transferred tickets keep `createdAt`, so they slot in by original arrival (R6.7). There is no priority lane in the MVP.
+**Discipline:** FIFO per `(branch, service)` by `createdAt`, ties by `ticketId`. Transferred tickets keep `createdAt`, so they slot in by original arrival (R6.7). There is no priority lane in the MVP.
+
+**Service-aware counters:** each counter has a primary `service` and a list of `capabilities` (all services it can handle, always including the primary). A counter's call order (`counterQueue`) depends on `settings.callPolicy` (D11):
+- `primary-first` (default): waiting primary-service tickets FIFO, then the other capable services, oldest check-in first.
+- `longest-wait`: all capable services in one FIFO line.
+
+**Configuration, not constants:** `settings.serviceMinutes` holds the network default minutes per service; `branch.serviceMinutes` holds optional branch overrides (1–120 min). `settings.backupCapacityShare` (0–1, default 0.5) sets how much a backup counter counts towards a service's capacity.
+
+**Capacity:** `effectiveCounters(service) = primaryCounters + backupCounters × backupCapacityShare`, counting open counters only. Wait estimates, the forecast and recommendations use `effectiveCounters`.
 
 **Numbering:** `number = ADD 1` on `SEQ#{service}#{date}` (atomic, R2.5); `displayNumber = prefix + "-" + zero-pad(number, 3)`. Numbers restart daily.
 
 **Call next (A6):**
 ```
-candidates = GSI2 query QUEUE#{branch}#{service}, ascending, limit 2
+candidates = first 2 of counterQueue(counter)   # GSI2 query per capable service, merged by policy
 for t in candidates:
   try TransactWrite:
      ticket t: status waiting -> serving, set calledAt, counterId; REMOVE GSI2PK   (cond: status = waiting)
@@ -285,12 +306,12 @@ throw QUEUE_EMPTY or CONFLICT
 
 **Wait estimate** (existing `wait-time.ts`):
 ```
-estimateWait(peopleAhead, openCounters, avgServiceMin) =
-   null                                    if openCounters = 0
+estimateWait(peopleAhead, effectiveCounters, avgServiceMin) =
+   null                                    if effectiveCounters = 0
    0                                       if peopleAhead = 0
-   ceil(peopleAhead × avgServiceMin / openCounters)
+   ceil(peopleAhead × avgServiceMin / effectiveCounters)
 ```
-`avgServiceMin` = branch's rolling average service time for that service over the last 2 hours if ≥ 5 samples, else the service default (Pawning 9, Send 5, Receive 4, Bills 3, Insurance 8).
+`avgServiceMin` = branch's rolling average service time for that service over the last 2 hours if ≥ 5 samples, else the configured minutes: branch override, else network default (seeded as Pawning 9, Send 5, Receive 4, Bills 3, Insurance 8).
 
 **Pulse level:** `closed` if no open counter; `crowded` if wait ≥ 30; `busy` if wait ≥ 15 or any line has customers and no counter; else `calm`. Branch level is the worst service level.
 
