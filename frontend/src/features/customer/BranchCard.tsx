@@ -1,18 +1,16 @@
 import { Link } from 'react-router-dom';
+import { REGIONS, type BranchSummary, type ServiceCode } from '@branchpulse/shared';
 import { Card, PulseBadge, ServiceIcon, buttonClasses } from '@/components/ui';
-import type { BranchPulse } from '@/domain/metrics';
-import { REGIONS } from '@/domain/services';
-import type { Branch, ServiceCode } from '@/domain/types';
 import { formatWait } from '@/lib/format';
 
 interface BranchCardProps {
-  branch: Branch;
-  pulse: BranchPulse;
+  branch: BranchSummary;
   /** When set, show the wait for this service instead of the branch maximum. */
   focusService?: ServiceCode;
 }
 
-export function BranchCard({ branch, pulse, focusService }: BranchCardProps) {
+export function BranchCard({ branch, focusService }: BranchCardProps) {
+  const { pulse } = branch;
   const focus = focusService ? pulse.services.find((s) => s.service === focusService) : undefined;
   const wait = focus ? focus.estimatedWaitMinutes : pulse.maxWaitMinutes;
   const level = focus ? focus.level : pulse.level;

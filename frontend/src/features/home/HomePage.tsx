@@ -1,8 +1,7 @@
 import { Link } from 'react-router-dom';
 import { Card, StatCard, buttonClasses } from '@/components/ui';
 import { NAV_SECTIONS } from '@/components/layout/navigation';
-import { branchPulse } from '@/domain/metrics';
-import { useDemoStore } from '@/state/demo-store-context';
+import { useBranches } from '@/services/queries';
 
 const ROLE_CTA: Record<string, string> = {
   customer: 'Find a branch',
@@ -11,11 +10,9 @@ const ROLE_CTA: Record<string, string> = {
 };
 
 export function HomePage() {
-  const { state } = useDemoStore();
-  const pulses = state.branches.map((b) => branchPulse(state, b.id));
-  const waiting = pulses.reduce((sum, p) => sum + p.totalWaiting, 0);
-  const counters = pulses.reduce((sum, p) => sum + p.openCounters, 0);
-  const crowded = pulses.filter((p) => p.level === 'crowded').length;
+  const { data: branches } = useBranches();
+  const total = (pick: (b: NonNullable<typeof branches>[number]) => number) =>
+    branches ? branches.reduce((sum, b) => sum + pick(b), 0) : '—';
 
   return (
     <div className="space-y-10">
@@ -39,10 +36,10 @@ export function HomePage() {
       </section>
 
       <section aria-label="Network right now" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <StatCard label="Branches" value={state.branches.length} hint="Demo network" />
-        <StatCard label="Waiting now" value={waiting} hint="Across all branches" />
-        <StatCard label="Open counters" value={counters} />
-        <StatCard label="Crowded branches" value={crowded} hint="Wait of 30 min or more" />
+        <StatCard label="Branches" value={branches?.length ?? '—'} hint="Demo network" />
+        <StatCard label="Waiting now" value={total((b) => b.pulse.totalWaiting)} hint="Across all branches" />
+        <StatCard label="Open counters" value={total((b) => b.pulse.openCounters)} />
+        <StatCard label="Crowded branches" value={total((b) => (b.pulse.level === 'crowded' ? 1 : 0))} hint="Wait of 30 min or more" />
       </section>
 
       <section>

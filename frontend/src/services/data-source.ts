@@ -1,0 +1,60 @@
+import type {
+  BranchDetail,
+  BranchSummary,
+  CounterView,
+  Dashboard,
+  ErrorCode,
+  ForecastView,
+  OverviewRow,
+  RecommendationView,
+  ServiceCode,
+  StaffTicketView,
+  TicketView,
+  UpdateCounterRequest,
+} from '@branchpulse/shared';
+
+/**
+ * Everything the UI needs from the backend (design.md 3.2, decision D10).
+ * Shapes are the API contract from @branchpulse/shared, so the in-browser
+ * LocalDataSource and the future ApiDataSource are interchangeable.
+ */
+export interface DataSource {
+  listBranches(): Promise<BranchSummary[]>;
+  getBranch(branchId: string): Promise<BranchDetail>;
+  createTicket(branchId: string, service: ServiceCode, deviceId: string): Promise<TicketView>;
+  getTicket(token: string): Promise<TicketView>;
+  cancelTicket(token: string, deviceId: string): Promise<TicketView>;
+  deviceTickets(deviceId: string): Promise<TicketView[]>;
+
+  listCounters(branchId: string): Promise<CounterView[]>;
+  updateCounter(branchId: string, counterId: string, body: UpdateCounterRequest): Promise<CounterView>;
+  callNext(branchId: string, counterId: string): Promise<CounterView>;
+  complete(branchId: string, counterId: string): Promise<CounterView>;
+  noShow(branchId: string, counterId: string): Promise<CounterView>;
+  transfer(branchId: string, counterId: string, toService: ServiceCode): Promise<{ counter: CounterView; ticket: StaffTicketView }>;
+  queue(branchId: string, service: ServiceCode): Promise<StaffTicketView[]>;
+
+  dashboard(branchId: string): Promise<Dashboard>;
+  forecast(branchId: string): Promise<ForecastView>;
+  recommendations(branchId: string): Promise<RecommendationView[]>;
+  regionOverview(): Promise<OverviewRow[]>;
+
+  demoReset(seed?: number): Promise<{ seed: number }>;
+  simulationTick(speed?: number): Promise<{ arrivals: number; called: number; completed: number }>;
+}
+
+/** Error with an API error code (requirements.md, error scenarios). */
+export class DataSourceError extends Error {
+  constructor(
+    readonly code: ErrorCode,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'DataSourceError';
+  }
+}
+
+export function errorMessage(error: unknown): string {
+  if (error instanceof DataSourceError) return error.message;
+  return 'Something went wrong. Please try again.';
+}

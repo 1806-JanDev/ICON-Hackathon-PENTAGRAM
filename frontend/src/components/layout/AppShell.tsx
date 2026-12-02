@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { cx } from '@/lib/format';
+import { ConnectionBanner } from './ConnectionBanner';
 import { DemoControls } from './DemoControls';
 import { Logo } from './Logo';
 import { NAV_SECTIONS, sectionForPath } from './navigation';
@@ -100,6 +101,7 @@ export function AppShell() {
             </div>
           </div>
         )}
+        <ConnectionBanner />
       </header>
 
       <main id="main" className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 sm:py-8">

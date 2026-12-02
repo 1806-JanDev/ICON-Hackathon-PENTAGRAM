@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { estimateWaitMinutes, pulseLevelFor } from '@/domain/wait-time';
+import { estimateWaitMinutes, pulseLevelFor } from '../src/domain/wait-time';
 
 describe('estimateWaitMinutes', () => {
   it('returns null when no counter is open', () => {

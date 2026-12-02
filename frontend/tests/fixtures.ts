@@ -1,4 +1,4 @@
-import type { Branch, Counter, DemoState } from '@/domain/types';
+import type { Branch, Counter, DemoState } from '@branchpulse/shared';
 
 export const BRANCH: Branch = {
   id: 'b1',
@@ -9,6 +9,7 @@ export const BRANCH: Branch = {
   opensAt: '08:00',
   closesAt: '18:00',
   services: ['pawning', 'bills-payment'],
+  demandFactor: 1,
 };
 
 export function counter(overrides: Partial<Counter> = {}): Counter {
@@ -25,5 +26,5 @@ export function counter(overrides: Partial<Counter> = {}): Counter {
 }
 
 export function emptyState(counters: Counter[] = [counter()]): DemoState {
-  return { version: 1, branches: [BRANCH], counters, tickets: [], lastNumbers: {}, myTicketTokens: [] };
+  return { version: 2, branches: [BRANCH], counters, tickets: [], lastNumbers: {}, history: [] };
 }

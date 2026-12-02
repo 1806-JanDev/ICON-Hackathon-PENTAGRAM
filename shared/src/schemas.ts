@@ -1,0 +1,283 @@
+import { z } from 'zod';
+
+/**
+ * API contract (design.md section 5). Every request and response shape is a
+ * zod schema; TypeScript types are derived with z.infer so the frontend and
+ * Lambdas can never drift apart. Objects are strict: unknown fields are
+ * rejected (SR-8).
+ */
+
+// ---------- Primitives ----------
+
+export const ServiceCodeSchema = z.enum(['pawning', 'remittance-send', 'remittance-receive', 'bills-payment', 'insurance']);
+export const RegionIdSchema = z.enum(['ncr', 'central-luzon', 'central-visayas', 'davao']);
+export const TicketStatusSchema = z.enum(['waiting', 'serving', 'served', 'no-show', 'cancelled']);
+export const TicketSourceSchema = z.enum(['app', 'walk-in']);
+export const PulseLevelSchema = z.enum(['calm', 'busy', 'crowded', 'closed']);
+export const StaffRoleSchema = z.enum(['teller', 'branch-manager', 'area-manager']);
+
+export const BranchIdSchema = z.string().regex(/^[a-z0-9-]{2,40}$/, 'Invalid branch id');
+export const CounterIdSchema = z.string().regex(/^[a-z0-9-]{2,60}$/, 'Invalid counter id');
+export const TicketTokenSchema = z.string().regex(/^[a-f0-9]{32}$/, 'Invalid ticket token');
+export const DeviceIdSchema = z.string().uuid();
+const IsoDateTime = z.string().datetime({ offset: true });
+const Minutes = z.number().nonnegative();
+const Count = z.number().int().nonnegative();
+const Hour = z.number().int().min(0).max(23);
+
+// ---------- Path and query parameters ----------
+
+export const BranchParamsSchema = z.object({ branchId: BranchIdSchema }).strict();
+export const CounterParamsSchema = z.object({ branchId: BranchIdSchema, counterId: CounterIdSchema }).strict();
+export const QueueParamsSchema = z.object({ branchId: BranchIdSchema, service: ServiceCodeSchema }).strict();
+export const TicketParamsSchema = z.object({ token: TicketTokenSchema }).strict();
+export const DeviceParamsSchema = z.object({ deviceId: DeviceIdSchema }).strict();
+export const ListBranchesQuerySchema = z
+  .object({ region: RegionIdSchema.optional(), service: ServiceCodeSchema.optional() })
+  .strict();
+
+// ---------- Request bodies ----------
+
+export const CreateTicketRequestSchema = z.object({ service: ServiceCodeSchema, deviceId: DeviceIdSchema }).strict();
+export const CancelTicketRequestSchema = z.object({ deviceId: DeviceIdSchema }).strict();
+export const UpdateCounterRequestSchema = z
+  .object({ isOpen: z.boolean().optional(), service: ServiceCodeSchema.optional() })
+  .strict()
+  .refine((v) => v.isOpen !== undefined || v.service !== undefined, { message: 'Provide isOpen or service' });
+export const TransferRequestSchema = z.object({ toService: ServiceCodeSchema }).strict();
+export const DemoResetRequestSchema = z.object({ seed: z.number().int().min(0).max(2 ** 31 - 1).optional() }).strict();
+export const SimulationTickRequestSchema = z.object({ speed: z.number().int().min(1).max(5).optional() }).strict();
+
+// ---------- Response payloads ----------
+
+export const ServicePulseSchema = z
+  .object({
+    service: ServiceCodeSchema,
+    waiting: Count,
+    openCounters: Count,
+    estimatedWaitMinutes: Minutes.nullable(),
+    level: PulseLevelSchema,
+  })
+  .strict();
+
+export const BranchPulseSchema = z
+  .object({
+    level: PulseLevelSchema,
+    totalWaiting: Count,
+    openCounters: Count,
+    maxWaitMinutes: Minutes.nullable(),
+    services: z.array(ServicePulseSchema),
+  })
+  .strict();
+
+export const BranchSummarySchema = z
+  .object({
+    id: BranchIdSchema,
+    name: z.string().min(1).max(80),
+    city: z.string().min(1).max(60),
+    regionId: RegionIdSchema,
+    opensAt: z.string().regex(/^\d{2}:\d{2}$/),
+    closesAt: z.string().regex(/^\d{2}:\d{2}$/),
+    services: z.array(ServiceCodeSchema).min(1),
+    pulse: BranchPulseSchema,
+  })
+  .strict();
+
+export const BranchDetailSchema = BranchSummarySchema.extend({ address: z.string().min(1).max(120) }).strict();
+
+/** Customer-facing ticket. Never contains deviceId or the internal ticket id (SR-3, SR-10). */
+export const TicketViewSchema = z
+  .object({
+    token: TicketTokenSchema,
+    branchId: BranchIdSchema,
+    branchName: z.string(),
+    branchAddress: z.string(),
+    service: ServiceCodeSchema,
+    displayNumber: z.string().regex(/^[A-Z]-\d{3,}$/),
+    status: TicketStatusSchema,
+    source: TicketSourceSchema,
+    createdAt: IsoDateTime,
+    calledAt: IsoDateTime.nullable(),
+    completedAt: IsoDateTime.nullable(),
+    position: z.number().int().positive().nullable(),
+    estimatedWaitMinutes: Minutes.nullable(),
+    counterLabel: z.string().nullable(),
+  })
+  .strict();
+
+export const StaffTicketViewSchema = z
+  .object({
+    id: z.string().min(1),
+    displayNumber: z.string(),
+    service: ServiceCodeSchema,
+    status: TicketStatusSchema,
+    source: TicketSourceSchema,
+    createdAt: IsoDateTime,
+    calledAt: IsoDateTime.nullable(),
+  })
+  .strict();
+
+export const CounterViewSchema = z
+  .object({
+    id: CounterIdSchema,
+    label: z.string(),
+    staffLabel: z.string(),
+    service: ServiceCodeSchema,
+    isOpen: z.boolean(),
+    current: StaffTicketViewSchema.nullable(),
+  })
+  .strict();
+
+export const TransferResponseSchema = z.object({ counter: CounterViewSchema, ticket: StaffTicketViewSchema }).strict();
+
+export const StaffMeSchema = z
+  .object({
+    role: StaffRoleSchema,
+    branchId: BranchIdSchema.optional(),
+    regionIds: z.array(RegionIdSchema).optional(),
+  })
+  .strict();
+
+export const DashboardSchema = z
+  .object({
+    pulse: BranchPulseSchema,
+    today: z
+      .object({
+        servedToday: Count,
+        noShowsToday: Count,
+        avgWaitMinutes: Minutes.nullable(),
+        avgServiceMinutes: Minutes.nullable(),
+        hourly: z.array(z.object({ hour: Hour, served: Count, arrivals: Count }).strict()),
+      })
+      .strict(),
+    counters: z.array(CounterViewSchema),
+  })
+  .strict();
+
+export const ForecastSchema = z
+  .object({
+    generatedAt: IsoDateTime,
+    confidence: z.enum(['normal', 'low']),
+    hours: z.array(
+      z
+        .object({
+          hour: Hour,
+          service: ServiceCodeSchema,
+          expectedArrivals: z.number().nonnegative(),
+          projectedQueue: Count,
+          projectedWaitMinutes: Minutes.nullable(),
+          countersNeeded: Count,
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+
+export const RecommendationSchema = z
+  .object({
+    id: z.string().min(1),
+    priority: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+    kind: z.enum(['open-counter', 'assign-service', 'move-counter', 'add-ahead']),
+    message: z.string().min(1),
+    service: ServiceCodeSchema,
+    counterId: CounterIdSchema.optional(),
+  })
+  .strict();
+
+export const OverviewRowSchema = z
+  .object({
+    branchId: BranchIdSchema,
+    name: z.string(),
+    city: z.string(),
+    regionId: RegionIdSchema,
+    level: PulseLevelSchema,
+    totalWaiting: Count,
+    maxWaitMinutes: Minutes.nullable(),
+    openCounters: Count,
+    servedToday: Count,
+  })
+  .strict();
+
+export const DemoResetResponseSchema = z.object({ seed: z.number().int() }).strict();
+export const TickSummarySchema = z.object({ arrivals: Count, called: Count, completed: Count }).strict();
+
+// ---------- Envelopes ----------
+
+export const ErrorCodeSchema = z.enum([
+  'VALIDATION_FAILED',
+  'NOT_FOUND',
+  'SERVICE_NOT_OFFERED',
+  'TICKET_LIMIT_REACHED',
+  'TICKET_NOT_CANCELLABLE',
+  'COUNTER_CLOSED',
+  'COUNTER_BUSY',
+  'QUEUE_EMPTY',
+  'NO_CURRENT_TICKET',
+  'CONFLICT',
+  'UNAUTHENTICATED',
+  'FORBIDDEN',
+  'RATE_LIMITED',
+  'NOT_AVAILABLE',
+  'INTERNAL_ERROR',
+]);
+
+export const ErrorEnvelopeSchema = z
+  .object({
+    error: z
+      .object({
+        code: ErrorCodeSchema,
+        message: z.string(),
+        requestId: z.string(),
+        fields: z.record(z.string(), z.string()).optional(),
+      })
+      .strict(),
+  })
+  .strict();
+
+export function dataEnvelope<T extends z.ZodTypeAny>(schema: T) {
+  return z.object({ data: schema }).strict();
+}
+
+// ---------- Route catalogue ----------
+
+/** Request and response schemas for every route, used by handlers, the API client and tests. */
+export const API_ROUTES = {
+  listBranches: { method: 'GET', path: '/v1/branches', query: ListBranchesQuerySchema, response: z.array(BranchSummarySchema) },
+  getBranch: { method: 'GET', path: '/v1/branches/{branchId}', params: BranchParamsSchema, response: BranchDetailSchema },
+  createTicket: { method: 'POST', path: '/v1/branches/{branchId}/tickets', params: BranchParamsSchema, body: CreateTicketRequestSchema, response: TicketViewSchema },
+  getTicket: { method: 'GET', path: '/v1/tickets/{token}', params: TicketParamsSchema, response: TicketViewSchema },
+  cancelTicket: { method: 'POST', path: '/v1/tickets/{token}/cancel', params: TicketParamsSchema, body: CancelTicketRequestSchema, response: TicketViewSchema },
+  deviceTickets: { method: 'GET', path: '/v1/devices/{deviceId}/tickets', params: DeviceParamsSchema, response: z.array(TicketViewSchema) },
+  staffMe: { method: 'GET', path: '/v1/staff/me', response: StaffMeSchema },
+  listCounters: { method: 'GET', path: '/v1/branches/{branchId}/counters', params: BranchParamsSchema, response: z.array(CounterViewSchema) },
+  updateCounter: { method: 'PATCH', path: '/v1/branches/{branchId}/counters/{counterId}', params: CounterParamsSchema, body: UpdateCounterRequestSchema, response: CounterViewSchema },
+  callNext: { method: 'POST', path: '/v1/branches/{branchId}/counters/{counterId}/call-next', params: CounterParamsSchema, response: CounterViewSchema },
+  complete: { method: 'POST', path: '/v1/branches/{branchId}/counters/{counterId}/complete', params: CounterParamsSchema, response: CounterViewSchema },
+  noShow: { method: 'POST', path: '/v1/branches/{branchId}/counters/{counterId}/no-show', params: CounterParamsSchema, response: CounterViewSchema },
+  transfer: { method: 'POST', path: '/v1/branches/{branchId}/counters/{counterId}/transfer', params: CounterParamsSchema, body: TransferRequestSchema, response: TransferResponseSchema },
+  queue: { method: 'GET', path: '/v1/branches/{branchId}/queues/{service}', params: QueueParamsSchema, response: z.array(StaffTicketViewSchema) },
+  dashboard: { method: 'GET', path: '/v1/branches/{branchId}/dashboard', params: BranchParamsSchema, response: DashboardSchema },
+  forecast: { method: 'GET', path: '/v1/branches/{branchId}/forecast', params: BranchParamsSchema, response: ForecastSchema },
+  recommendations: { method: 'GET', path: '/v1/branches/{branchId}/recommendations', params: BranchParamsSchema, response: z.array(RecommendationSchema) },
+  regionOverview: { method: 'GET', path: '/v1/regions/overview', response: z.array(OverviewRowSchema) },
+  demoReset: { method: 'POST', path: '/v1/demo/reset', body: DemoResetRequestSchema, response: DemoResetResponseSchema },
+  simulationTick: { method: 'POST', path: '/v1/demo/simulation/tick', body: SimulationTickRequestSchema, response: TickSummarySchema },
+} as const;
+
+// ---------- Derived types ----------
+
+export type CreateTicketRequest = z.infer<typeof CreateTicketRequestSchema>;
+export type CancelTicketRequest = z.infer<typeof CancelTicketRequestSchema>;
+export type UpdateCounterRequest = z.infer<typeof UpdateCounterRequestSchema>;
+export type TransferRequest = z.infer<typeof TransferRequestSchema>;
+export type BranchSummary = z.infer<typeof BranchSummarySchema>;
+export type BranchDetail = z.infer<typeof BranchDetailSchema>;
+export type TicketView = z.infer<typeof TicketViewSchema>;
+export type StaffTicketView = z.infer<typeof StaffTicketViewSchema>;
+export type CounterView = z.infer<typeof CounterViewSchema>;
+export type StaffMe = z.infer<typeof StaffMeSchema>;
+export type Dashboard = z.infer<typeof DashboardSchema>;
+export type ForecastView = z.infer<typeof ForecastSchema>;
+export type RecommendationView = z.infer<typeof RecommendationSchema>;
+export type OverviewRow = z.infer<typeof OverviewRowSchema>;
+export type ErrorEnvelope = z.infer<typeof ErrorEnvelopeSchema>;

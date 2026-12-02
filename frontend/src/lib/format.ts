@@ -1,4 +1,4 @@
-import type { PulseLevel } from '@/domain/types';
+import type { PulseLevel } from '@branchpulse/shared';
 
 export function formatWait(minutes: number | null): string {
   if (minutes === null) return 'No counter open';
@@ -13,12 +13,12 @@ export function formatMinutes(value: number | null): string {
   return value === null ? '—' : `${value} min`;
 }
 
-export function formatClock(timestamp: number): string {
+export function formatClock(timestamp: number | string): string {
   return new Date(timestamp).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' });
 }
 
-export function minutesSince(timestamp: number, now: number): number {
-  return Math.max(0, Math.floor((now - timestamp) / 60_000));
+export function minutesSince(timestamp: number | string, now: number | string = Date.now()): number {
+  return Math.max(0, Math.floor((new Date(now).getTime() - new Date(timestamp).getTime()) / 60_000));
 }
 
 export function formatHour(hour: number): string {

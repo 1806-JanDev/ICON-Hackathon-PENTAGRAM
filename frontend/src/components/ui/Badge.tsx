@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { PulseLevel, TicketStatus } from '@/domain/types';
+import type { PulseLevel, TicketStatus } from '@branchpulse/shared';
 import { cx, PULSE_LABELS } from '@/lib/format';
 
 export type BadgeTone = 'neutral' | 'brand' | 'success' | 'warning' | 'danger';
