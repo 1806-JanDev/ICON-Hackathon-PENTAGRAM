@@ -40,14 +40,25 @@ describe('joinQueue', () => {
     expect(r).toMatchObject({ ok: false, code: 'NOT_FOUND' });
   });
 
-  it(`limits a device to ${MAX_ACTIVE_TICKETS_PER_DEVICE} active tickets (R2.6)`, () => {
-    let state = emptyState();
-    for (let i = 0; i < MAX_ACTIVE_TICKETS_PER_DEVICE; i += 1) state = join(state, i, `d${i}`, 'pawning', DEVICE).state;
-    const r = joinQueue(state, { branchId: 'b1', service: 'pawning', now: 9, id: 'x', token: 'x', source: 'app', deviceId: DEVICE });
-    expect(r).toMatchObject({ ok: false, code: 'TICKET_LIMIT_REACHED' });
-    // Cancelling one frees a slot.
+  it('allows one active ticket per customer, for any branch or service (R2.6)', () => {
+    expect(MAX_ACTIVE_TICKETS_PER_DEVICE).toBe(1);
+    const state = join(emptyState(), 1, 'd0', 'pawning', DEVICE).state;
+    const again = (service: ServiceCode) => joinQueue(state, { branchId: 'b1', service, now: 9, id: 'x', token: 'x', source: 'app', deviceId: DEVICE });
+    expect(again('pawning')).toMatchObject({ ok: false, code: 'TICKET_LIMIT_REACHED', error: expect.stringContaining('P-001 at Test Branch') });
+    expect(again('bills-payment')).toMatchObject({ ok: false, code: 'TICKET_LIMIT_REACHED' });
+    // Another customer is not affected; walk-ins have no device.
+    expect(joinQueue(state, { branchId: 'b1', service: 'pawning', now: 9, id: 'o', token: 'o', source: 'app', deviceId: 'other' }).ok).toBe(true);
+    expect(joinQueue(state, { branchId: 'b1', service: 'pawning', now: 9, id: 'w', token: 'w', source: 'walk-in', deviceId: null }).ok).toBe(true);
+    // Cancelling frees the customer to take another ticket.
     const freed = unwrap(cancelTicket(state, 'tok-d0', 10)).state;
     expect(joinQueue(freed, { branchId: 'b1', service: 'pawning', now: 11, id: 'y', token: 'y', source: 'app', deviceId: DEVICE }).ok).toBe(true);
+  });
+
+  it('ignores tickets left over from earlier days', () => {
+    const yesterday = new Date(2026, 11, 1, 15).getTime();
+    const today = new Date(2026, 11, 2, 9).getTime();
+    const state = join(emptyState(), yesterday, 'old', 'pawning', DEVICE).state;
+    expect(joinQueue(state, { branchId: 'b1', service: 'pawning', now: today, id: 'n', token: 'n', source: 'app', deviceId: DEVICE }).ok).toBe(true);
   });
 
   it('does not limit walk-ins', () => {

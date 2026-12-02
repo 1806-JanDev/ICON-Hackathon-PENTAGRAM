@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { createDemoState } from '@branchpulse/shared';
@@ -71,20 +71,23 @@ describe('customer and teller flow', () => {
     expect((await screen.findAllByText('Cancelled')).length).toBeGreaterThan(0);
   });
 
-  it('limits a device to 3 active tickets (R2.6)', async () => {
+  it('allows one active ticket per customer (R2.6)', async () => {
     const user = userEvent.setup();
     const { router } = renderApp('/customer/branches/b1', emptyState());
-    for (let i = 1; i <= 3; i += 1) {
-      await user.click(await screen.findByRole('button', { name: 'Get a ticket for Pawning' }));
-      await screen.findByLabelText(`Ticket P-00${i}`);
-      await router.navigate('/customer/branches/b1');
-    }
     await user.click(await screen.findByRole('button', { name: 'Get a ticket for Pawning' }));
-    expect(await screen.findByText(/You already have 3 active tickets/)).toBeInTheDocument();
+    await screen.findByLabelText('Ticket P-001');
 
-    await router.navigate('/customer/tickets');
-    await screen.findByText('P-003');
-    expect(screen.getAllByText(/^#\d in line/)).toHaveLength(3);
+    await router.navigate('/customer/branches/b1');
+    expect(await screen.findByText(/You already have ticket/)).toHaveTextContent('P-001');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Get a ticket for Pawning' })).toBeDisabled());
+    expect(screen.getByRole('button', { name: 'Get a ticket for Bills payment' })).toBeDisabled();
+
+    // Cancelling frees the customer to take another ticket.
+    await user.click(screen.getByRole('link', { name: 'View my ticket' }));
+    await user.click(await screen.findByRole('button', { name: 'Cancel ticket' }));
+    await screen.findAllByText('Cancelled');
+    await router.navigate('/customer/branches/b1');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Get a ticket for Pawning' })).toBeEnabled());
   });
 
   it('filters branches by search', async () => {

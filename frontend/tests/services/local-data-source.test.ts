@@ -66,7 +66,7 @@ describe('LocalDataSource staff queue operations', () => {
       clock: () => 1_000_000,
     });
     await s.createTicket('b1', 'bills-payment', DEVICE);
-    await s.createTicket('b1', 'pawning', DEVICE);
+    await s.createTicket('b1', 'pawning', '0b8f6c2e-1d3a-4c5b-9e7f-998877665544'); // a second customer
     expect((await s.counterQueue('b1', 'c1')).map((t) => t.displayNumber)).toEqual(['P-001', 'B-001']);
   });
 
