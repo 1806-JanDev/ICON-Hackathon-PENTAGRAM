@@ -8,9 +8,12 @@ import type {
   OverviewRow,
   RecommendationView,
   ServiceCode,
+  ServiceSettingsView,
   StaffTicketView,
   TicketView,
   UpdateCounterRequest,
+  UpdateServiceSettingsRequest,
+  UpdateTicketStatusRequest,
 } from '@branchpulse/shared';
 
 /**
@@ -33,6 +36,11 @@ export interface DataSource {
   noShow(branchId: string, counterId: string): Promise<CounterView>;
   transfer(branchId: string, counterId: string, toService: ServiceCode): Promise<{ counter: CounterView; ticket: StaffTicketView }>;
   queue(branchId: string, service: ServiceCode): Promise<StaffTicketView[]>;
+  /** Waiting tickets in the order this counter will call them. */
+  counterQueue(branchId: string, counterId: string): Promise<StaffTicketView[]>;
+  updateTicketStatus(branchId: string, ticketId: string, body: UpdateTicketStatusRequest): Promise<StaffTicketView>;
+  getServiceSettings(branchId: string): Promise<ServiceSettingsView>;
+  updateServiceSettings(branchId: string, body: UpdateServiceSettingsRequest): Promise<ServiceSettingsView>;
 
   dashboard(branchId: string): Promise<Dashboard>;
   forecast(branchId: string): Promise<ForecastView>;

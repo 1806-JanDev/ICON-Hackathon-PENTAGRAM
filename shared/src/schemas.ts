@@ -41,9 +41,27 @@ export const ListBranchesQuerySchema = z
 export const CreateTicketRequestSchema = z.object({ service: ServiceCodeSchema, deviceId: DeviceIdSchema }).strict();
 export const CancelTicketRequestSchema = z.object({ deviceId: DeviceIdSchema }).strict();
 export const UpdateCounterRequestSchema = z
-  .object({ isOpen: z.boolean().optional(), service: ServiceCodeSchema.optional() })
+  .object({
+    isOpen: z.boolean().optional(),
+    /** Primary service. */
+    service: ServiceCodeSchema.optional(),
+    /** Every service the counter can handle. */
+    capabilities: z.array(ServiceCodeSchema).min(1).max(5).optional(),
+  })
   .strict()
-  .refine((v) => v.isOpen !== undefined || v.service !== undefined, { message: 'Provide isOpen or service' });
+  .refine((v) => v.isOpen !== undefined || v.service !== undefined || v.capabilities !== undefined, {
+    message: 'Provide isOpen, service or capabilities',
+  });
+export const TicketIdSchema = z.string().regex(/^[A-Za-z0-9-]{1,64}$/, 'Invalid ticket id');
+export const TicketStatusParamsSchema = z.object({ branchId: BranchIdSchema, ticketId: TicketIdSchema }).strict();
+export const UpdateTicketStatusRequestSchema = z
+  .object({ status: z.enum(['cancelled', 'served', 'no-show', 'waiting']) })
+  .strict();
+export const ServiceMinutesSchema = z.number().min(1).max(120);
+export const UpdateServiceSettingsRequestSchema = z
+  .object({ serviceMinutes: z.record(ServiceCodeSchema, ServiceMinutesSchema.nullable()) })
+  .strict()
+  .refine((v) => Object.keys(v.serviceMinutes).length > 0, { message: 'Provide at least one service' });
 export const TransferRequestSchema = z.object({ toService: ServiceCodeSchema }).strict();
 export const DemoResetRequestSchema = z.object({ seed: z.number().int().min(0).max(2 ** 31 - 1).optional() }).strict();
 export const SimulationTickRequestSchema = z.object({ speed: z.number().int().min(1).max(5).optional() }).strict();
@@ -55,6 +73,8 @@ export const ServicePulseSchema = z
     service: ServiceCodeSchema,
     waiting: Count,
     openCounters: Count,
+    backupCounters: Count,
+    effectiveCounters: z.number().nonnegative(),
     estimatedWaitMinutes: Minutes.nullable(),
     level: PulseLevelSchema,
   })
@@ -123,6 +143,7 @@ export const CounterViewSchema = z
     label: z.string(),
     staffLabel: z.string(),
     service: ServiceCodeSchema,
+    capabilities: z.array(ServiceCodeSchema).min(1),
     isOpen: z.boolean(),
     current: StaffTicketViewSchema.nullable(),
   })
@@ -198,6 +219,22 @@ export const OverviewRowSchema = z
   })
   .strict();
 
+export const ServiceSettingsSchema = z
+  .object({
+    branchId: BranchIdSchema,
+    services: z.array(
+      z
+        .object({
+          service: ServiceCodeSchema,
+          minutes: ServiceMinutesSchema,
+          source: z.enum(['branch', 'network']),
+          networkMinutes: ServiceMinutesSchema,
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+
 export const DemoResetResponseSchema = z.object({ seed: z.number().int() }).strict();
 export const TickSummarySchema = z.object({ arrivals: Count, called: Count, completed: Count }).strict();
 
@@ -256,6 +293,10 @@ export const API_ROUTES = {
   noShow: { method: 'POST', path: '/v1/branches/{branchId}/counters/{counterId}/no-show', params: CounterParamsSchema, response: CounterViewSchema },
   transfer: { method: 'POST', path: '/v1/branches/{branchId}/counters/{counterId}/transfer', params: CounterParamsSchema, body: TransferRequestSchema, response: TransferResponseSchema },
   queue: { method: 'GET', path: '/v1/branches/{branchId}/queues/{service}', params: QueueParamsSchema, response: z.array(StaffTicketViewSchema) },
+  counterQueue: { method: 'GET', path: '/v1/branches/{branchId}/counters/{counterId}/queue', params: CounterParamsSchema, response: z.array(StaffTicketViewSchema) },
+  updateTicketStatus: { method: 'PATCH', path: '/v1/branches/{branchId}/tickets/{ticketId}', params: TicketStatusParamsSchema, body: UpdateTicketStatusRequestSchema, response: StaffTicketViewSchema },
+  getServiceSettings: { method: 'GET', path: '/v1/branches/{branchId}/settings', params: BranchParamsSchema, response: ServiceSettingsSchema },
+  updateServiceSettings: { method: 'PATCH', path: '/v1/branches/{branchId}/settings', params: BranchParamsSchema, body: UpdateServiceSettingsRequestSchema, response: ServiceSettingsSchema },
   dashboard: { method: 'GET', path: '/v1/branches/{branchId}/dashboard', params: BranchParamsSchema, response: DashboardSchema },
   forecast: { method: 'GET', path: '/v1/branches/{branchId}/forecast', params: BranchParamsSchema, response: ForecastSchema },
   recommendations: { method: 'GET', path: '/v1/branches/{branchId}/recommendations', params: BranchParamsSchema, response: z.array(RecommendationSchema) },
@@ -270,6 +311,9 @@ export type CreateTicketRequest = z.infer<typeof CreateTicketRequestSchema>;
 export type CancelTicketRequest = z.infer<typeof CancelTicketRequestSchema>;
 export type UpdateCounterRequest = z.infer<typeof UpdateCounterRequestSchema>;
 export type TransferRequest = z.infer<typeof TransferRequestSchema>;
+export type UpdateTicketStatusRequest = z.infer<typeof UpdateTicketStatusRequestSchema>;
+export type UpdateServiceSettingsRequest = z.infer<typeof UpdateServiceSettingsRequestSchema>;
+export type ServiceSettingsView = z.infer<typeof ServiceSettingsSchema>;
 export type BranchSummary = z.infer<typeof BranchSummarySchema>;
 export type BranchDetail = z.infer<typeof BranchDetailSchema>;
 export type TicketView = z.infer<typeof TicketViewSchema>;

@@ -32,6 +32,8 @@ export function recommend(pulse: BranchPulse, forecast: BranchForecast | null, c
   const used = new Set<string>();
   const out: Recommendation[] = [];
   const waitingFor = (s: ServiceCode) => pulse.services.find((p) => p.service === s)?.waiting ?? 0;
+  /** Customers this counter could call right now. */
+  const backlogFor = (c: Counter) => c.capabilities.reduce((sum, s) => sum + waitingFor(s), 0);
   const nextHourNeed = (s: ServiceCode) => {
     const hours = forecast?.services.find((f) => f.service === s)?.hours ?? [];
     return hours[1] ?? hours[0];
@@ -47,7 +49,7 @@ export function recommend(pulse: BranchPulse, forecast: BranchForecast | null, c
       if (!c.isOpen || c.currentTicketId || used.has(c.id) || c.service === forService) return false;
       const need = nextHourNeed(c.service);
       const openForService = counters.filter((x) => x.isOpen && x.service === c.service).length;
-      return waitingFor(c.service) === 0 && (!need || need.countersNeeded < openForService);
+      return backlogFor(c) === 0 && (!need || need.countersNeeded < openForService);
     });
     return idle ? { counter: idle, closed: false } : null;
   };
@@ -74,13 +76,13 @@ export function recommend(pulse: BranchPulse, forecast: BranchForecast | null, c
 
   // Rule 1a: customers waiting with no counter.
   for (const s of pulse.services) {
-    if (s.waiting > 0 && s.openCounters === 0) {
+    if (s.waiting > 0 && s.effectiveCounters === 0) {
       staffAction(s.service, `${s.waiting} waiting for ${getService(s.service).label} with no counter.`, `unstaffed-${s.service}`);
     }
   }
   // Rule 1b: crowded now.
   for (const s of pulse.services) {
-    if (s.openCounters > 0 && s.estimatedWaitMinutes !== null && s.estimatedWaitMinutes >= PULSE_THRESHOLDS.crowded) {
+    if (s.effectiveCounters > 0 && s.estimatedWaitMinutes !== null && s.estimatedWaitMinutes >= PULSE_THRESHOLDS.crowded) {
       staffAction(s.service, `${getService(s.service).label} wait is about ${s.estimatedWaitMinutes} min.`, `crowded-${s.service}`);
     }
   }
@@ -90,7 +92,7 @@ export function recommend(pulse: BranchPulse, forecast: BranchForecast | null, c
     // Ignore trickles under one customer an hour: not worth a counter.
     if (!next || next.expectedArrivals < MIN_PEAK_ARRIVALS || next.countersNeeded <= f.openCounters) continue;
     if (out.some((r) => r.service === f.service)) continue;
-    const add = next.countersNeeded - f.openCounters;
+    const add = Math.ceil(next.countersNeeded - f.openCounters);
     out.push({
       id: `peak-${f.service}`,
       priority: 2,
@@ -106,7 +108,7 @@ export function recommend(pulse: BranchPulse, forecast: BranchForecast | null, c
   if (pressured) {
     for (const c of counters) {
       if (!c.isOpen || c.currentTicketId || used.has(c.id) || c.service === pressured.service) continue;
-      if (waitingFor(c.service) > 0) continue;
+      if (backlogFor(c) > 0) continue;
       used.add(c.id);
       out.push({
         id: `idle-${c.id}`,

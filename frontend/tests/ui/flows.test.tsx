@@ -2,7 +2,7 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { createDemoState } from '@branchpulse/shared';
-import { emptyState } from '../fixtures';
+import { counter, emptyState } from '../fixtures';
 import { renderApp } from './renderApp';
 
 describe('navigation', () => {
@@ -113,8 +113,8 @@ describe('manager dashboard', () => {
   it('shows the forecast and applies a recommendation (R8, R9)', async () => {
     const user = userEvent.setup();
     const state = emptyState([
-      { id: 'c1', branchId: 'b1', label: 'Counter 1', service: 'pawning', isOpen: true, staffName: 'T', currentTicketId: null },
-      { id: 'c2', branchId: 'b1', label: 'Counter 2', service: 'pawning', isOpen: false, staffName: 'T', currentTicketId: null },
+      counter({ id: 'c1' }),
+      counter({ id: 'c2', label: 'Counter 2', isOpen: false }),
     ]);
     const now = Date.now();
     state.tickets = Array.from({ length: 3 }, (_, i) => ({
@@ -129,5 +129,57 @@ describe('manager dashboard', () => {
     expect(await screen.findByText(/Applied:/)).toBeInTheDocument();
     expect(screen.getByRole('switch', { name: 'Counter 2 open' })).toHaveAttribute('aria-checked', 'true');
     expect(screen.getByLabelText('Counter 2 service')).toHaveValue('bills-payment');
+  });
+
+  it('saves a branch service time (configurable durations)', async () => {
+    const user = userEvent.setup();
+    renderApp('/manager?branch=b1', emptyState());
+    const field = await screen.findByLabelText('Pawning (min)');
+    await user.clear(field);
+    await user.type(field, '12');
+    await user.click(screen.getByRole('button', { name: 'Save service times' }));
+    expect(await screen.findByText('Service times saved.')).toBeInTheDocument();
+    expect(await screen.findByText('Branch setting')).toBeInTheDocument();
+  });
+
+  it('adds a backup service to a counter and shows it as backup capacity', async () => {
+    const user = userEvent.setup();
+    renderApp('/manager?branch=b1', emptyState());
+    const group = await screen.findByRole('group', { name: 'Counter 1 handles' });
+    await user.click(within(group).getByRole('button', { name: /Bills/ }));
+    expect(await screen.findByText('Counter 1 services updated.')).toBeInTheDocument();
+    expect(await screen.findByText('+1 backup')).toBeInTheDocument();
+  });
+});
+
+describe('teller service-aware queue', () => {
+  function mixedState() {
+    const state = emptyState([counter({ capabilities: ['pawning', 'bills-payment'] })]);
+    const now = Date.now();
+    const ticket = (id: string, service: 'pawning' | 'bills-payment', displayNumber: string, ageMs: number) => ({
+      id, token: id.repeat(32).slice(0, 32), deviceId: null, branchId: 'b1', service, number: 1, displayNumber,
+      status: 'waiting' as const, source: 'walk-in' as const, createdAt: now - ageMs, calledAt: null, completedAt: null, counterId: null,
+    });
+    state.tickets = [ticket('a', 'bills-payment', 'B-001', 120_000), ticket('b', 'pawning', 'P-001', 60_000)];
+    return state;
+  }
+
+  it('calls the primary service first, then backup, and staff can remove a ticket', async () => {
+    const user = userEvent.setup();
+    renderApp('/employee?branch=b1', mixedState());
+    const list = await screen.findByRole('list', { name: 'Waiting customers' });
+    expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      expect.stringContaining('P-001'),
+      expect.stringContaining('B-001'),
+    ]);
+    expect(within(list).getByText('Backup')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Remove B-001 from the line' }));
+    expect(await screen.findByText('B-001 removed from the line.')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Call next \(P-001\)/ }));
+    await user.click(await screen.findByRole('button', { name: 'Back to line' }));
+    expect(await screen.findByText('P-001 is back in the line.')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Call next \(P-001\)/ })).toBeInTheDocument();
   });
 });

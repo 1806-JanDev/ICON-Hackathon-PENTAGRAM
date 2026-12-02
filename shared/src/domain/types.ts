@@ -26,8 +26,8 @@ export interface ServiceDefinition {
   /** Letter shown in front of the ticket number, e.g. "P-012". */
   prefix: string;
   description: string;
-  /** Default minutes per customer, used until enough live samples exist. */
-  avgServiceMinutes: number;
+  /** Network default minutes per customer; settings and branches can override it. */
+  defaultServiceMinutes: number;
 }
 
 export interface Region {
@@ -47,13 +47,18 @@ export interface Branch {
   services: ServiceCode[];
   /** Synthetic demand multiplier (0.7 to 1.4) used by the demo data model. */
   demandFactor: number;
+  /** Branch-specific minutes per customer, overriding the network settings. */
+  serviceMinutes?: Partial<Record<ServiceCode, number>>;
 }
 
 export interface Counter {
   id: string;
   branchId: string;
   label: string;
+  /** Primary service: the line this counter serves first. Always in `capabilities`. */
   service: ServiceCode;
+  /** Every service this counter's teller can handle (service-aware queue). */
+  capabilities: ServiceCode[];
   isOpen: boolean;
   /** Synthetic staff display label. */
   staffName: string;
@@ -90,8 +95,30 @@ export interface HistoryRow {
   noShows: number;
 }
 
+/** How a counter chooses the next customer among the services it can handle. */
+export type CallPolicy = 'primary-first' | 'longest-wait';
+
+/** Queue configuration (no hard-coded durations in the queue logic). */
+export interface QueueSettings {
+  /** Network-wide minutes per customer for each service. */
+  serviceMinutes: Record<ServiceCode, number>;
+  /** Share of a counter's capacity counted for a backup (non-primary) service, 0 to 1. */
+  backupCapacityShare: number;
+  callPolicy: CallPolicy;
+}
+
+export type StaffRole = 'teller' | 'branch-manager' | 'area-manager';
+
+/** The signed-in staff member making a request (from Cognito claims in production). */
+export interface StaffActor {
+  role: StaffRole;
+  branchId?: string;
+  regionIds?: RegionId[];
+}
+
 export interface DemoState {
   version: number;
+  settings: QueueSettings;
   branches: Branch[];
   counters: Counter[];
   tickets: Ticket[];

@@ -7,7 +7,7 @@ export const SERVICES: Record<ServiceCode, ServiceDefinition> = {
     shortLabel: 'Pawn',
     prefix: 'P',
     description: 'Pawn, renew or redeem items',
-    avgServiceMinutes: 9,
+    defaultServiceMinutes: 9,
   },
   'remittance-send': {
     code: 'remittance-send',
@@ -15,7 +15,7 @@ export const SERVICES: Record<ServiceCode, ServiceDefinition> = {
     shortLabel: 'Send',
     prefix: 'S',
     description: 'Send domestic remittance',
-    avgServiceMinutes: 5,
+    defaultServiceMinutes: 5,
   },
   'remittance-receive': {
     code: 'remittance-receive',
@@ -23,7 +23,7 @@ export const SERVICES: Record<ServiceCode, ServiceDefinition> = {
     shortLabel: 'Receive',
     prefix: 'R',
     description: 'Claim a remittance',
-    avgServiceMinutes: 4,
+    defaultServiceMinutes: 4,
   },
   'bills-payment': {
     code: 'bills-payment',
@@ -31,7 +31,7 @@ export const SERVICES: Record<ServiceCode, ServiceDefinition> = {
     shortLabel: 'Bills',
     prefix: 'B',
     description: 'Pay utilities and other billers',
-    avgServiceMinutes: 3,
+    defaultServiceMinutes: 3,
   },
   insurance: {
     code: 'insurance',
@@ -39,7 +39,7 @@ export const SERVICES: Record<ServiceCode, ServiceDefinition> = {
     shortLabel: 'Insurance',
     prefix: 'I',
     description: 'Enroll or claim microinsurance',
-    avgServiceMinutes: 8,
+    defaultServiceMinutes: 8,
   },
 };
 

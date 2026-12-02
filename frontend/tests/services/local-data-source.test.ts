@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { createRandom } from '@branchpulse/shared';
+import { createRandom, type StaffActor } from '@branchpulse/shared';
 import { DataSourceError } from '@/services/data-source';
 import { LocalDataSource } from '@/services/local-data-source';
-import { emptyState } from '../fixtures';
+import { counter, emptyState } from '../fixtures';
 
 const DEVICE = '0b8f6c2e-1d3a-4c5b-9e7f-112233445566';
 const OTHER = '9b8f6c2e-1d3a-4c5b-9e7f-112233445566';
@@ -55,5 +55,63 @@ describe('LocalDataSource', () => {
     const s = source();
     expect(await s.demoReset(42)).toEqual({ seed: 42 });
     expect(s.snapshot().branches).toHaveLength(8);
+  });
+});
+
+describe('LocalDataSource staff queue operations', () => {
+  it('returns the service-aware counter queue', async () => {
+    const s = new LocalDataSource({
+      initialState: emptyState([counter({ capabilities: ['pawning', 'bills-payment'] })]),
+      persist: false,
+      clock: () => 1_000_000,
+    });
+    await s.createTicket('b1', 'bills-payment', DEVICE);
+    await s.createTicket('b1', 'pawning', DEVICE);
+    expect((await s.counterQueue('b1', 'c1')).map((t) => t.displayNumber)).toEqual(['P-001', 'B-001']);
+  });
+
+  it('updates capabilities, keeping the primary service', async () => {
+    const c = await source().updateCounter('b1', 'c1', { capabilities: ['pawning', 'bills-payment'] });
+    expect(c).toMatchObject({ service: 'pawning', capabilities: ['pawning', 'bills-payment'] });
+  });
+
+  it('leaves the counter unchanged when part of an update fails', async () => {
+    const s = source();
+    await expect(s.updateCounter('b1', 'c1', { isOpen: false, capabilities: ['insurance'] })).rejects.toMatchObject({ code: 'SERVICE_NOT_OFFERED' });
+    expect((await s.listCounters('b1'))[0]).toMatchObject({ isOpen: true, capabilities: ['pawning'] });
+  });
+
+  it('lets staff change a ticket status through the allowed transitions', async () => {
+    const s = source();
+    await s.createTicket('b1', 'pawning', DEVICE);
+    const [waiting] = await s.counterQueue('b1', 'c1');
+    await s.callNext('b1', 'c1');
+    expect(await s.updateTicketStatus('b1', waiting!.id, { status: 'waiting' })).toMatchObject({ status: 'waiting' });
+    expect(await s.updateTicketStatus('b1', waiting!.id, { status: 'cancelled' })).toMatchObject({ status: 'cancelled' });
+    await expect(s.updateTicketStatus('b1', waiting!.id, { status: 'served' })).rejects.toMatchObject({ code: 'CONFLICT' });
+    await expect(s.updateTicketStatus('other', waiting!.id, { status: 'served' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+
+  it('saves branch service times and falls back to the network default', async () => {
+    const s = source();
+    expect((await s.updateServiceSettings('b1', { serviceMinutes: { pawning: 12 } })).services[0]).toMatchObject({
+      service: 'pawning',
+      minutes: 12,
+      source: 'branch',
+    });
+    const reset = await s.updateServiceSettings('b1', { serviceMinutes: { pawning: null } });
+    expect(reset.services[0]).toMatchObject({ minutes: 9, source: 'network' });
+  });
+
+  it('enforces role and branch scope on staff changes', async () => {
+    const asRole = (actor: StaffActor) =>
+      new LocalDataSource({ initialState: emptyState(), persist: false, clock: () => 1_000_000, actor });
+    const teller = asRole({ role: 'teller', branchId: 'b1' });
+    await expect(teller.updateServiceSettings('b1', { serviceMinutes: { pawning: 5 } })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    expect((await teller.updateCounter('b1', 'c1', { isOpen: false })).isOpen).toBe(false);
+    const otherBranch = asRole({ role: 'teller', branchId: 'b2' });
+    await expect(otherBranch.updateCounter('b1', 'c1', { isOpen: false })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+    const area = asRole({ role: 'area-manager', regionIds: ['ncr'] });
+    await expect(area.callNext('b1', 'c1')).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });
 });

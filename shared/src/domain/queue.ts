@@ -1,6 +1,6 @@
 import { fail } from './errors';
 import { formatTicketNumber } from './services';
-import type { Counter, DemoState, Result, ServiceCode, Ticket, TicketSource } from './types';
+import type { Counter, DemoState, Result, ServiceCode, Ticket, TicketSource, TicketStatus } from './types';
 
 /**
  * Pure queue operations (design.md section 7). Each takes the current state
@@ -97,13 +97,29 @@ export function joinQueue(state: DemoState, input: JoinQueueInput): Result<Ticke
   return ok({ ...state, tickets: [...state.tickets, ticket], lastNumbers }, ticket);
 }
 
+/**
+ * Waiting tickets a counter can serve, in the order it will call them
+ * (design.md section 7, service-aware queue):
+ * - `primary-first`: its primary service in FIFO order, then the other
+ *   services it can handle, oldest check-in first;
+ * - `longest-wait`: every service it can handle, oldest check-in first.
+ */
+export function counterQueue(state: DemoState, counter: Counter): Ticket[] {
+  const capable = new Set(counter.capabilities);
+  const waiting = state.tickets
+    .filter((t) => t.branchId === counter.branchId && t.status === 'waiting' && capable.has(t.service))
+    .sort(compareQueueOrder);
+  if (state.settings.callPolicy === 'longest-wait') return waiting;
+  return [...waiting.filter((t) => t.service === counter.service), ...waiting.filter((t) => t.service !== counter.service)];
+}
+
 export function callNext(state: DemoState, counterId: string, now: number): Result<Ticket> {
   const counter = state.counters.find((c) => c.id === counterId);
   if (!counter) return fail('NOT_FOUND', 'Counter not found.');
   if (!counter.isOpen) return fail('COUNTER_CLOSED', 'Open the counter before calling a customer.');
   if (counter.currentTicketId) return fail('COUNTER_BUSY', 'Finish the current customer first.');
-  const next = waitingTickets(state, counter.branchId, counter.service)[0];
-  if (!next) return fail('QUEUE_EMPTY', 'No one is waiting for this service.');
+  const next = counterQueue(state, counter)[0];
+  if (!next) return fail('QUEUE_EMPTY', 'No one is waiting for the services this counter handles.');
   const called: Ticket = { ...next, status: 'serving', calledAt: now, counterId };
   return ok(
     {
@@ -203,6 +219,7 @@ export function setCounterOpen(state: DemoState, counterId: string, isOpen: bool
   return ok({ ...state, counters: replaceCounter(state, next) }, next);
 }
 
+/** Changes a counter's primary service; the counter becomes capable of it if it was not already. */
 export function setCounterService(state: DemoState, counterId: string, service: ServiceCode): Result<Counter> {
   const counter = state.counters.find((c) => c.id === counterId);
   if (!counter) return fail('NOT_FOUND', 'Counter not found.');
@@ -211,6 +228,65 @@ export function setCounterService(state: DemoState, counterId: string, service: 
   if (!branch?.services.includes(service)) {
     return fail('SERVICE_NOT_OFFERED', 'This branch does not offer that service.');
   }
-  const next = { ...counter, service };
+  const capabilities = counter.capabilities.includes(service) ? counter.capabilities : [service, ...counter.capabilities];
+  const next = { ...counter, service, capabilities };
   return ok({ ...state, counters: replaceCounter(state, next) }, next);
+}
+
+/**
+ * Sets every service a counter can handle. The list must be non-empty and
+ * offered by the branch; if it drops the primary service, the first listed
+ * service becomes primary.
+ */
+export function setCounterCapabilities(state: DemoState, counterId: string, services: ServiceCode[]): Result<Counter> {
+  const counter = state.counters.find((c) => c.id === counterId);
+  if (!counter) return fail('NOT_FOUND', 'Counter not found.');
+  if (counter.currentTicketId) return fail('COUNTER_BUSY', 'Finish the current customer before changing services.');
+  const unique = [...new Set(services)];
+  if (unique.length === 0) return fail('VALIDATION_FAILED', 'A counter must handle at least one service.');
+  const branch = state.branches.find((b) => b.id === counter.branchId);
+  if (!unique.every((s) => branch?.services.includes(s))) {
+    return fail('SERVICE_NOT_OFFERED', 'This branch does not offer that service.');
+  }
+  const service = unique.includes(counter.service) ? counter.service : (unique[0] as ServiceCode);
+  const next = { ...counter, service, capabilities: unique };
+  return ok({ ...state, counters: replaceCounter(state, next) }, next);
+}
+
+/**
+ * Ticket status changes staff may make directly (design.md 6.3). Calling a
+ * customer goes through callNext so a counter is always assigned.
+ */
+export const STAFF_TICKET_TRANSITIONS: Readonly<Record<TicketStatus, readonly TicketStatus[]>> = {
+  waiting: ['cancelled'],
+  serving: ['served', 'no-show', 'waiting'],
+  served: [],
+  'no-show': [],
+  cancelled: [],
+};
+
+export function updateTicketStatus(state: DemoState, ticketId: string, to: TicketStatus, now: number): Result<Ticket> {
+  const ticket = state.tickets.find((t) => t.id === ticketId);
+  if (!ticket) return fail('NOT_FOUND', 'Ticket not found.');
+  if (!STAFF_TICKET_TRANSITIONS[ticket.status].includes(to)) {
+    return fail('CONFLICT', `A ${ticket.status} ticket cannot be changed to ${to}.`);
+  }
+  if (ticket.status === 'waiting') {
+    const cancelled: Ticket = { ...ticket, status: 'cancelled', completedAt: now };
+    return ok({ ...state, tickets: replaceTicket(state, cancelled) }, cancelled);
+  }
+  const counterId = ticket.counterId ?? '';
+  if (to === 'served') return completeCurrent(state, counterId, now);
+  if (to === 'no-show') return markNoShow(state, counterId, now);
+  // Back to the line (e.g. customer stepped away): keeps the original check-in time.
+  const counter = state.counters.find((c) => c.id === counterId);
+  const requeued: Ticket = { ...ticket, status: 'waiting', calledAt: null, counterId: null };
+  return ok(
+    {
+      ...state,
+      tickets: replaceTicket(state, requeued),
+      counters: counter ? replaceCounter(state, { ...counter, currentTicketId: null }) : state.counters,
+    },
+    requeued,
+  );
 }

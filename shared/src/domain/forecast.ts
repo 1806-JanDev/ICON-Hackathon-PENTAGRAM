@@ -1,4 +1,4 @@
-import { averageServiceMinutes } from './metrics';
+import { averageServiceMinutes, serviceCapacity } from './metrics';
 import { waitingTickets } from './queue';
 import { BUSINESS_HOURS, localDateKey, localHour, startOfLocalDay, weekdayOfKey } from './time';
 import { estimateWaitMinutes } from './wait-time';
@@ -85,6 +85,7 @@ export function projectQueue({ hours, startQueue, openCounters, avgServiceMinute
 export interface ServiceForecast {
   service: ServiceCode;
   confidence: 'normal' | 'low';
+  /** Effective open counter capacity (primary + weighted backups). */
   openCounters: number;
   hours: ProjectedHour[];
 }
@@ -137,7 +138,7 @@ export function forecastBranch(state: DemoState, branchId: string, now: number):
       if (h === hourNow) expected = Math.max(0, expected - (todayByHour[h] ?? 0));
       hours.push({ hour: h, expectedArrivals: round1(expected) });
     }
-    const openCounters = state.counters.filter((c) => c.branchId === branchId && c.service === service && c.isOpen).length;
+    const openCounters = serviceCapacity(state, branchId, service).effectiveCounters;
     return {
       service,
       confidence,

@@ -5,10 +5,10 @@ import * as s from '../src/schemas';
 const UUID = '0b8f6c2e-1d3a-4c5b-9e7f-112233445566';
 const TOKEN = 'a'.repeat(32);
 const ISO = '2026-12-02T11:00:00+08:00';
-const pulse = { level: 'busy', totalWaiting: 4, openCounters: 2, maxWaitMinutes: 18, services: [{ service: 'pawning', waiting: 4, openCounters: 1, estimatedWaitMinutes: 18, level: 'busy' }] };
+const pulse = { level: 'busy', totalWaiting: 4, openCounters: 2, maxWaitMinutes: 18, services: [{ service: 'pawning', waiting: 4, openCounters: 1, backupCounters: 1, effectiveCounters: 1.5, estimatedWaitMinutes: 18, level: 'busy' }] };
 const branch = { id: 'ceb-06', name: 'Demo Branch', city: 'Cebu City', regionId: 'central-visayas', opensAt: '08:00', closesAt: '18:00', services: ['pawning'], pulse };
 const staffTicket = { id: 't1', displayNumber: 'P-001', service: 'pawning', status: 'serving', source: 'app', createdAt: ISO, calledAt: ISO };
-const counterView = { id: 'ceb-06-c1', label: 'Counter 1', staffLabel: 'Teller Alpha', service: 'pawning', isOpen: true, current: staffTicket };
+const counterView = { id: 'ceb-06-c1', label: 'Counter 1', staffLabel: 'Teller Alpha', service: 'pawning', capabilities: ['pawning', 'bills-payment'], isOpen: true, current: staffTicket };
 const ticketView = {
   token: TOKEN, branchId: 'ceb-06', branchName: 'Demo Branch', branchAddress: '1 Sample St', service: 'pawning', displayNumber: 'P-024',
   status: 'waiting', source: 'app', createdAt: ISO, calledAt: null, completedAt: null, position: 3, estimatedWaitMinutes: 18, counterLabel: null,
@@ -28,6 +28,13 @@ const cases: Array<[string, ZodTypeAny, Record<string, unknown>, Record<string, 
   ['transfer body', s.TransferRequestSchema, { toService: 'bills-payment' }, { toService: 'cash' }],
   ['demoReset body', s.DemoResetRequestSchema, { seed: 42 }, { seed: -1 }],
   ['simulationTick body', s.SimulationTickRequestSchema, { speed: 2 }, { speed: 9 }],
+  ['updateCounter capabilities', s.UpdateCounterRequestSchema, { capabilities: ['pawning', 'bills-payment'] }, { capabilities: [] }],
+  ['ticketStatus params', s.TicketStatusParamsSchema, { branchId: 'ceb-06', ticketId: 't-1' }, { branchId: 'ceb-06', ticketId: 'a b' }],
+  ['updateTicketStatus body', s.UpdateTicketStatusRequestSchema, { status: 'served' }, { status: 'serving' }],
+  ['updateServiceSettings body', s.UpdateServiceSettingsRequestSchema, { serviceMinutes: { pawning: 10, 'bills-payment': null } }, { serviceMinutes: { pawning: 0 } }],
+  ['ServiceSettings', s.ServiceSettingsSchema,
+    { branchId: 'ceb-06', services: [{ service: 'pawning', minutes: 10, source: 'branch', networkMinutes: 9 }] },
+    { branchId: 'ceb-06', services: [{ service: 'pawning', minutes: 10, source: 'region', networkMinutes: 9 }] }],
   ['BranchSummary', s.BranchSummarySchema, branch, { ...branch, services: [] }],
   ['BranchDetail', s.BranchDetailSchema, { ...branch, address: '1 Sample St' }, branch],
   ['TicketView', s.TicketViewSchema, ticketView, { ...ticketView, displayNumber: 'P24' }],
@@ -59,7 +66,7 @@ describe.each(cases)('%s schema', (_name, schema, valid, invalid) => {
 
 describe('API_ROUTES', () => {
   it('covers every route in design.md section 5', () => {
-    expect(Object.keys(s.API_ROUTES)).toHaveLength(20);
+    expect(Object.keys(s.API_ROUTES)).toHaveLength(24);
   });
 
   it('wraps data in an envelope', () => {

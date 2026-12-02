@@ -1,4 +1,4 @@
-import type { Branch, Counter, DemoState } from '@branchpulse/shared';
+import { defaultQueueSettings, type Branch, type Counter, type DemoState } from '@branchpulse/shared';
 
 export const BRANCH: Branch = {
   id: 'b1',
@@ -13,11 +13,13 @@ export const BRANCH: Branch = {
 };
 
 export function counter(overrides: Partial<Counter> = {}): Counter {
+  const service = overrides.service ?? 'pawning';
   return {
     id: 'c1',
     branchId: 'b1',
     label: 'Counter 1',
-    service: 'pawning',
+    service,
+    capabilities: [service],
     isOpen: true,
     staffName: 'Teller Test',
     currentTicketId: null,
@@ -26,5 +28,13 @@ export function counter(overrides: Partial<Counter> = {}): Counter {
 }
 
 export function emptyState(counters: Counter[] = [counter()]): DemoState {
-  return { version: 2, branches: [BRANCH], counters, tickets: [], lastNumbers: {}, history: [] };
+  return {
+    version: 3,
+    branches: [BRANCH],
+    counters,
+    tickets: [],
+    lastNumbers: {},
+    history: [],
+    settings: defaultQueueSettings(),
+  };
 }

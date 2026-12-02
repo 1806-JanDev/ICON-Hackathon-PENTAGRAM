@@ -1,4 +1,3 @@
-import { SERVICES } from './services';
 import { logNormal, poisson, type Random } from './random';
 import type { ServiceCode } from './types';
 
@@ -38,7 +37,7 @@ export function sampleArrivals(random: Random, ratePerHour: number, minutes: num
   return poisson(random, (ratePerHour * minutes) / 60);
 }
 
-/** Service time in minutes, log-normal around the service's default (median). */
-export function sampleServiceMinutes(random: Random, service: ServiceCode): number {
-  return SERVICES[service].avgServiceMinutes * logNormal(random, SERVICE_TIME_SIGMA);
+/** Service time in minutes, log-normal around the configured duration (median). */
+export function sampleServiceMinutes(random: Random, configuredMinutes: number): number {
+  return configuredMinutes * logNormal(random, SERVICE_TIME_SIGMA);
 }

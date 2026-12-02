@@ -1,6 +1,7 @@
 import { forecastBranch } from './domain/forecast';
 import { branchMetrics, branchPulse, ticketPosition, type BranchPulse } from './domain/metrics';
 import { recommend } from './domain/recommendations';
+import { configuredServiceMinutes } from './domain/settings';
 import type { Branch, Counter, DemoState, Ticket } from './domain/types';
 import type {
   BranchDetail,
@@ -10,6 +11,7 @@ import type {
   ForecastView,
   OverviewRow,
   RecommendationView,
+  ServiceSettingsView,
   StaffTicketView,
   TicketView,
 } from './schemas';
@@ -29,10 +31,12 @@ function pulseView(p: BranchPulse): BranchSummary['pulse'] {
     totalWaiting: p.totalWaiting,
     openCounters: p.openCounters,
     maxWaitMinutes: p.maxWaitMinutes,
-    services: p.services.map(({ service, waiting, openCounters, estimatedWaitMinutes, level }) => ({
+    services: p.services.map(({ service, waiting, openCounters, backupCounters, effectiveCounters, estimatedWaitMinutes, level }) => ({
       service,
       waiting,
       openCounters,
+      backupCounters,
+      effectiveCounters,
       estimatedWaitMinutes,
       level,
     })),
@@ -97,6 +101,7 @@ export function toCounterView(state: DemoState, counter: Counter): CounterView {
     label: counter.label,
     staffLabel: counter.staffName,
     service: counter.service,
+    capabilities: counter.capabilities,
     isOpen: counter.isOpen,
     current: current ? toStaffTicketView(current) : null,
   };
@@ -149,5 +154,17 @@ export function toOverviewRow(state: DemoState, branch: Branch, now: number): Ov
     maxWaitMinutes: pulse.maxWaitMinutes,
     openCounters: pulse.openCounters,
     servedToday: branchMetrics(state, branch.id, now).servedToday,
+  };
+}
+
+export function toServiceSettings(state: DemoState, branch: Branch): ServiceSettingsView {
+  return {
+    branchId: branch.id,
+    services: branch.services.map((service) => ({
+      service,
+      minutes: configuredServiceMinutes(state, branch.id, service),
+      source: branch.serviceMinutes?.[service] !== undefined ? 'branch' : 'network',
+      networkMinutes: state.settings.serviceMinutes[service],
+    })),
   };
 }
