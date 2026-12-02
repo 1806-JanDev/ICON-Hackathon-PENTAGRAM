@@ -4,7 +4,7 @@ import { createRandom, randomInt, randomToken, type Random } from './random';
 import { formatTicketNumber } from './services';
 import { defaultQueueSettings } from './settings';
 import { BUSINESS_HOURS, DAY_MS, HOUR_MS, localDateKey, localHour, MINUTE_MS, startOfLocalDay } from './time';
-import type { Branch, Counter, DemoState, HistoryRow, QueueSettings, ServiceCode, Ticket } from './types';
+import type { Branch, Counter, DemoState, HistoryRow, QueueSettings, ServiceCode, StaffMember, Ticket } from './types';
 
 /**
  * Synthetic demo data (R12.1–R12.2). Everything here is fictional: branch
@@ -12,7 +12,7 @@ import type { Branch, Counter, DemoState, HistoryRow, QueueSettings, ServiceCode
  * and tickets carry no personal data (SR-1, SR-3).
  */
 
-export const DEMO_STATE_VERSION = 3;
+export const DEMO_STATE_VERSION = 4;
 export const HISTORY_DAYS = 28;
 export const DEFAULT_SEED = 20261202;
 
@@ -33,6 +33,8 @@ export const DEMO_BRANCHES: BranchTemplate[] = [
 ];
 
 const STAFF_LABELS = ['Teller Alpha', 'Teller Bravo', 'Teller Charlie', 'Teller Delta', 'Teller Echo'];
+const FLOATER_LABEL = 'Floater Foxtrot';
+const NEW_HIRE_LABEL = 'Teller Golf (new)';
 const COUNTER_PLAN: ServiceCode[] = ['remittance-receive', 'pawning', 'remittance-send', 'bills-payment', 'pawning'];
 
 function buildCounters(branch: Branch, random: Random): Counter[] {
@@ -51,10 +53,38 @@ function buildCounters(branch: Branch, random: Random): Counter[] {
       service,
       capabilities,
       isOpen: i < 3 || random() > 0.4,
-      staffName: STAFF_LABELS[i] ?? `Teller ${i + 1}`,
+      staffId: `${branch.id}-s${i + 1}`,
       currentTicketId: null,
     };
   });
+}
+
+/**
+ * One teller per counter, trained for what their counter handles (sometimes
+ * one more service), plus a floater trained for two services and a new hire
+ * whose training is not recorded yet (D12). Closed counters have no one seated.
+ */
+function buildStaff(branch: Branch, counters: Counter[], random: Random): StaffMember[] {
+  const extra = (have: ServiceCode[]): ServiceCode[] => {
+    const others = branch.services.filter((s) => !have.includes(s));
+    return random() < 0.4 && others.length > 0 ? [...have, others[Math.floor(random() * others.length)] as ServiceCode] : have;
+  };
+  const tellers = counters.map((c, i) => ({
+    id: `${branch.id}-s${i + 1}`,
+    branchId: branch.id,
+    label: STAFF_LABELS[i] ?? `Teller ${i + 1}`,
+    qualifications: extra([...c.capabilities]),
+    onBreak: false,
+  }));
+  for (const c of counters) if (!c.isOpen) c.staffId = null;
+  const first = Math.floor(random() * branch.services.length);
+  const second = (first + 1 + Math.floor(random() * (branch.services.length - 1))) % branch.services.length;
+  const floaterSkills = [branch.services[first], branch.services[second]].filter((x): x is ServiceCode => x !== undefined);
+  return [
+    ...tellers,
+    { id: `${branch.id}-s${tellers.length + 1}`, branchId: branch.id, label: FLOATER_LABEL, qualifications: floaterSkills, onBreak: false },
+    { id: `${branch.id}-s${tellers.length + 2}`, branchId: branch.id, label: NEW_HIRE_LABEL, qualifications: null, onBreak: false },
+  ];
 }
 
 function buildHistory(branch: Branch, now: number, random: Random): HistoryRow[] {
@@ -169,10 +199,12 @@ export function createDemoState(now: number, seed = DEFAULT_SEED): DemoState {
   const settings = defaultQueueSettings();
   const branches: Branch[] = DEMO_BRANCHES.map((b) => ({ ...b, demandFactor: Math.round((0.7 + random() * 0.7) * 100) / 100 }));
   const counters: Counter[] = [];
+  const staff: StaffMember[] = [];
   const drafts: Draft[] = [];
   const history: HistoryRow[] = [];
   for (const branch of branches) {
     const branchCounters = buildCounters(branch, random);
+    staff.push(...buildStaff(branch, branchCounters, random));
     history.push(...buildHistory(branch, now, random));
     drafts.push(...buildToday(branch, branchCounters, settings, now, random));
     counters.push(...branchCounters);
@@ -183,6 +215,7 @@ export function createDemoState(now: number, seed = DEFAULT_SEED): DemoState {
     settings,
     branches,
     counters,
+    staff,
     tickets: numberTickets(drafts, lastNumbers),
     lastNumbers,
     history,

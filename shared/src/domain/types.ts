@@ -60,9 +60,23 @@ export interface Counter {
   /** Every service this counter's teller can handle (service-aware queue). */
   capabilities: ServiceCode[];
   isOpen: boolean;
-  /** Synthetic staff display label. */
-  staffName: string;
+  /** Staff member seated at this counter, if any. */
+  staffId: string | null;
   currentTicketId: string | null;
+}
+
+/**
+ * A (synthetic) staff member. `qualifications` lists the services they are
+ * trained for; null means unknown, and such staff are never recommended for
+ * any service (decision D12).
+ */
+export interface StaffMember {
+  id: string;
+  branchId: string;
+  /** Synthetic display label, never a real name. */
+  label: string;
+  qualifications: ServiceCode[] | null;
+  onBreak: boolean;
 }
 
 export interface Ticket {
@@ -121,6 +135,7 @@ export interface DemoState {
   settings: QueueSettings;
   branches: Branch[];
   counters: Counter[];
+  staff: StaffMember[];
   tickets: Ticket[];
   /** Last issued ticket number, keyed by `${branchId}:${service}`. */
   lastNumbers: Record<string, number>;
@@ -140,6 +155,7 @@ export type ErrorCode =
   | 'QUEUE_EMPTY'
   | 'NO_CURRENT_TICKET'
   | 'CONFLICT'
+  | 'NOT_QUALIFIED'
   | 'UNAUTHENTICATED'
   | 'FORBIDDEN'
   | 'RATE_LIMITED'

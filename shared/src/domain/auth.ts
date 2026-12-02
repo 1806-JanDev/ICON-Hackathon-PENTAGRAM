@@ -10,11 +10,12 @@ export type StaffPermission =
   | 'counter:configure' // open/close, primary service, capabilities
   | 'ticket:update' // change a ticket's status directly
   | 'settings:update' // service durations
+  | 'recommendation:approve' // apply a staffing recommendation
   | 'dashboard:read';
 
 const ROLE_PERMISSIONS: Record<StaffRole, readonly StaffPermission[]> = {
   teller: ['counter:operate', 'counter:configure', 'ticket:update'],
-  'branch-manager': ['counter:operate', 'counter:configure', 'ticket:update', 'settings:update', 'dashboard:read'],
+  'branch-manager': ['counter:operate', 'counter:configure', 'ticket:update', 'settings:update', 'recommendation:approve', 'dashboard:read'],
   'area-manager': ['dashboard:read'],
 };
 

@@ -8,7 +8,7 @@ const ISO = '2026-12-02T11:00:00+08:00';
 const pulse = { level: 'busy', totalWaiting: 4, openCounters: 2, maxWaitMinutes: 18, services: [{ service: 'pawning', waiting: 4, openCounters: 1, backupCounters: 1, effectiveCounters: 1.5, estimatedWaitMinutes: 18, level: 'busy' }] };
 const branch = { id: 'ceb-06', name: 'Demo Branch', city: 'Cebu City', regionId: 'central-visayas', opensAt: '08:00', closesAt: '18:00', services: ['pawning'], pulse };
 const staffTicket = { id: 't1', displayNumber: 'P-001', service: 'pawning', status: 'serving', source: 'app', createdAt: ISO, calledAt: ISO };
-const counterView = { id: 'ceb-06-c1', label: 'Counter 1', staffLabel: 'Teller Alpha', service: 'pawning', capabilities: ['pawning', 'bills-payment'], isOpen: true, current: staffTicket };
+const counterView = { id: 'ceb-06-c1', label: 'Counter 1', staffId: 'ceb-06-s1', staffLabel: 'Teller Alpha', service: 'pawning', capabilities: ['pawning', 'bills-payment'], isOpen: true, current: staffTicket };
 const ticketView = {
   token: TOKEN, branchId: 'ceb-06', branchName: 'Demo Branch', branchAddress: '1 Sample St', service: 'pawning', displayNumber: 'P-024',
   status: 'waiting', source: 'app', createdAt: ISO, calledAt: null, completedAt: null, position: 3, estimatedWaitMinutes: 18, counterLabel: null,
@@ -17,7 +17,7 @@ const ticketView = {
 const forecast = {
   generatedAt: ISO, intervalMinutes: 60, confidence: 'normal', disclaimer: 'Synthetic demo data.',
   services: [{
-    service: 'pawning', confidence: 'normal', now: { waiting: 2, estimatedWaitMinutes: 9 },
+    service: 'pawning', confidence: 'normal', now: { waiting: 2, estimatedWaitMinutes: 9, avgServiceMinutes: 9 },
     totals: { expectedArrivals: 7.5, workloadMinutes: 85.5, peakUtilization: 0.6, peakStart: '12:00' },
     basis: {
       arrivalSource: 'branch-history', historyDays: 28, sameWeekdayWeight: 3, todayExpected: 16, todayActual: 18, todayRatio: 1.13,
@@ -26,6 +26,13 @@ const forecast = {
     explanation: ['Arrivals: ...'],
     intervals: [{ start: '12:00', expectedArrivals: 7.5, projectedQueue: 2, projectedWaitMinutes: 12, workloadMinutes: 85.5, utilization: 0.6, load: 'normal', countersNeeded: 2 }],
   }],
+};
+
+const recommendation = {
+  id: 'open-counter:pawning:ceb-06-c4', priority: 1, kind: 'open-counter', message: 'Open Counter 4 for Pawning with Floater Foxtrot.',
+  service: 'pawning', counterId: 'ceb-06-c4', staffId: 'ceb-06-s6', canApprove: true, reasons: ['Pawning: 5 waiting.'],
+  need: { waiting: 5, waitMinutes: 45, effectiveCounters: 1, requiredCounters: 3, gap: 2 },
+  impact: { target: { service: 'pawning', waitBefore: 45, waitAfter: 23, utilizationBefore: null, utilizationAfter: null }, donor: null },
 };
 
 /** [name, schema, valid example, invalid example]. Each also gets an unknown-field check. */
@@ -60,9 +67,9 @@ const cases: Array<[string, ZodTypeAny, Record<string, unknown>, Record<string, 
     { pulse, today: { servedToday: -1, noShowsToday: 0, avgWaitMinutes: null, avgServiceMinutes: null, hourly: [] }, counters: [] }],
   ['Forecast', s.ForecastSchema, forecast, { ...forecast, intervalMinutes: 45 }],
   ['forecast query', s.ForecastQuerySchema, { interval: '30' }, { interval: '20' }],
-  ['Recommendation', s.RecommendationSchema,
-    { id: 'r1', priority: 1, kind: 'open-counter', message: 'Open Counter 4', service: 'pawning', counterId: 'ceb-06-c4' },
-    { id: 'r1', priority: 4, kind: 'open-counter', message: 'x', service: 'pawning' }],
+  ['Recommendation', s.RecommendationSchema, recommendation, { ...recommendation, kind: 'auto-assign' }],
+  ['recommendation params', s.RecommendationParamsSchema, { branchId: 'ceb-06', recommendationId: 'open-counter:pawning:ceb-06-c4' }, { branchId: 'ceb-06', recommendationId: 'DROP TABLE' }],
+  ['StaffView', s.StaffViewSchema, { id: 's1', label: 'Teller Golf (new)', qualifications: null, status: 'available', counterLabel: null }, { id: 's1', label: 'x', qualifications: null, status: 'asleep', counterLabel: null }],
   ['OverviewRow', s.OverviewRowSchema,
     { branchId: 'ceb-06', name: 'Demo', city: 'Cebu', regionId: 'central-visayas', level: 'calm', totalWaiting: 1, maxWaitMinutes: 3, openCounters: 3, servedToday: 40 },
     { branchId: 'ceb-06', name: 'Demo', city: 'Cebu', regionId: 'central-visayas', level: 'calm', totalWaiting: 1.5, maxWaitMinutes: 3, openCounters: 3, servedToday: 40 }],
@@ -79,7 +86,7 @@ describe.each(cases)('%s schema', (_name, schema, valid, invalid) => {
 
 describe('API_ROUTES', () => {
   it('covers every route in design.md section 5', () => {
-    expect(Object.keys(s.API_ROUTES)).toHaveLength(24);
+    expect(Object.keys(s.API_ROUTES)).toHaveLength(26);
   });
 
   it('wraps data in an envelope', () => {

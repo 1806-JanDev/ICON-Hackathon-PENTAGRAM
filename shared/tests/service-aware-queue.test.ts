@@ -87,9 +87,10 @@ describe('setCounterCapabilities', () => {
     expect(setCounterCapabilities(emptyState(), 'c1', ['insurance'])).toMatchObject({ ok: false, code: 'SERVICE_NOT_OFFERED' });
   });
 
-  it('refuses while the counter is serving someone', () => {
+  it('while serving, allows adding services but not removing the current one', () => {
     const busy = unwrap(callNext(join(emptyState(), 1, 'p', 'pawning'), 'c1', 2)).state;
-    expect(setCounterCapabilities(busy, 'c1', ['pawning'])).toMatchObject({ ok: false, code: 'COUNTER_BUSY' });
+    expect(setCounterCapabilities(busy, 'c1', ['pawning', 'bills-payment']).ok).toBe(true);
+    expect(setCounterCapabilities(busy, 'c1', ['bills-payment'])).toMatchObject({ ok: false, code: 'COUNTER_BUSY' });
   });
 
   it('switching the primary service adds it to the capabilities', () => {

@@ -107,8 +107,8 @@ export interface PredictionBasis extends ServiceCapacity {
 export interface ServicePrediction {
   service: ServiceCode;
   confidence: Confidence;
-  /** Right now: people waiting and the wait for someone joining now. */
-  now: { waiting: number; estimatedWaitMinutes: number | null };
+  /** Right now: people waiting, the wait for someone joining now, and the service minutes behind it (live average, else configured). */
+  now: { waiting: number; estimatedWaitMinutes: number | null; avgServiceMinutes: number };
   totals: { expectedArrivals: number; workloadMinutes: number; peakUtilization: number | null; peakStartMinute: number | null };
   basis: PredictionBasis;
   explanation: string[];
@@ -158,7 +158,7 @@ export function predictService(
   return {
     service,
     confidence: arrivals.confidence,
-    now: { waiting: pulse.waiting, estimatedWaitMinutes: pulse.estimatedWaitMinutes },
+    now: { waiting: pulse.waiting, estimatedWaitMinutes: pulse.estimatedWaitMinutes, avgServiceMinutes: pulse.avgServiceMinutes },
     totals: totalsOf(intervals, startQueue, serviceMinutes),
     basis,
     explanation: explain(service, basis, state.settings.backupCapacityShare),

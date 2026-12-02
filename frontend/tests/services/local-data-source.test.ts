@@ -115,3 +115,34 @@ describe('LocalDataSource staff queue operations', () => {
     await expect(area.callNext('b1', 'c1')).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });
 });
+
+describe('LocalDataSource recommendations', () => {
+  function busyBranch(actor?: StaffActor) {
+    const state = emptyState([counter({ id: 'c1' }), counter({ id: 'c2', label: 'Counter 2', isOpen: false })]);
+    state.staff = [{ id: 's1', branchId: 'b1', label: 'Floater', qualifications: ['pawning'], onBreak: false }];
+    return new LocalDataSource({ initialState: state, persist: false, clock: () => 1_000_000, actor });
+  }
+
+  it('lets a branch manager approve, and only then changes the counter', async () => {
+    const s = busyBranch();
+    for (let i = 0; i < 5; i += 1) await s.createTicket('b1', 'pawning', `0b8f6c2e-1d3a-4c5b-9e7f-11223344556${i}`);
+    const [rec] = await s.recommendations('b1');
+    expect(rec).toMatchObject({ kind: 'open-counter', canApprove: true });
+    expect((await s.listCounters('b1'))[1]?.isOpen).toBe(false);
+    const { counter: c } = await s.approveRecommendation('b1', rec!.id);
+    expect(c).toMatchObject({ isOpen: true, staffLabel: 'Floater', service: 'pawning' });
+  });
+
+  it('does not let a teller approve', async () => {
+    const s = busyBranch({ role: 'teller', branchId: 'b1' });
+    for (let i = 0; i < 5; i += 1) await s.createTicket('b1', 'pawning', `0b8f6c2e-1d3a-4c5b-9e7f-11223344556${i}`);
+    const [rec] = await s.recommendations('b1');
+    expect(rec?.canApprove).toBe(false);
+    await expect(s.approveRecommendation('b1', rec!.id)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  });
+
+  it('lists staff with unknown training marked as null', async () => {
+    const s = busyBranch();
+    expect(await s.listStaff('b1')).toEqual([{ id: 's1', label: 'Floater', qualifications: ['pawning'], status: 'available', counterLabel: null }]);
+  });
+});

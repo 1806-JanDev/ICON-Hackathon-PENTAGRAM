@@ -141,6 +141,7 @@ export const CounterViewSchema = z
   .object({
     id: CounterIdSchema,
     label: z.string(),
+    staffId: z.string().nullable(),
     staffLabel: z.string(),
     service: ServiceCodeSchema,
     capabilities: z.array(ServiceCodeSchema).min(1),
@@ -202,7 +203,7 @@ export const ServicePredictionSchema = z
   .object({
     service: ServiceCodeSchema,
     confidence: z.enum(['normal', 'low']),
-    now: z.object({ waiting: Count, estimatedWaitMinutes: Minutes.nullable() }).strict(),
+    now: z.object({ waiting: Count, estimatedWaitMinutes: Minutes.nullable(), avgServiceMinutes: Minutes }).strict(),
     totals: z
       .object({ expectedArrivals: Ratio, workloadMinutes: Minutes, peakUtilization: Ratio.nullable(), peakStart: ClockTime.nullable() })
       .strict(),
@@ -238,14 +239,53 @@ export const ForecastSchema = z
   })
   .strict();
 
+const CapacityEffectSchema = z
+  .object({
+    service: ServiceCodeSchema,
+    waitBefore: Minutes.nullable(),
+    waitAfter: Minutes.nullable(),
+    utilizationBefore: z.number().nonnegative().nullable(),
+    utilizationAfter: z.number().nonnegative().nullable(),
+  })
+  .strict();
+
+export const RecommendationIdSchema = z.string().regex(/^[a-z-]+:[a-z-]+(:[a-z0-9-]+)?$/, 'Invalid recommendation id');
+
 export const RecommendationSchema = z
   .object({
-    id: z.string().min(1),
+    id: RecommendationIdSchema,
     priority: z.union([z.literal(1), z.literal(2), z.literal(3)]),
-    kind: z.enum(['open-counter', 'assign-service', 'move-counter', 'add-ahead']),
+    kind: z.enum(['open-counter', 'add-capability', 'reassign-counter', 'call-in-staff']),
     message: z.string().min(1),
     service: ServiceCodeSchema,
     counterId: CounterIdSchema.optional(),
+    staffId: z.string().optional(),
+    /** Only branch managers can approve; advice-only items cannot be approved. */
+    canApprove: z.boolean(),
+    reasons: z.array(z.string()).min(1),
+    need: z
+      .object({
+        waiting: Count,
+        waitMinutes: Minutes.nullable(),
+        effectiveCounters: z.number().nonnegative(),
+        requiredCounters: Count,
+        gap: z.number(),
+      })
+      .strict(),
+    impact: z.object({ target: CapacityEffectSchema, donor: CapacityEffectSchema.nullable() }).strict().nullable(),
+  })
+  .strict();
+
+export const RecommendationParamsSchema = z.object({ branchId: BranchIdSchema, recommendationId: RecommendationIdSchema }).strict();
+
+export const StaffViewSchema = z
+  .object({
+    id: z.string(),
+    label: z.string(),
+    /** null: training not recorded; never recommended for any service. */
+    qualifications: z.array(ServiceCodeSchema).nullable(),
+    status: z.enum(['on-counter', 'available', 'on-break']),
+    counterLabel: z.string().nullable(),
   })
   .strict();
 
@@ -295,6 +335,7 @@ export const ErrorCodeSchema = z.enum([
   'QUEUE_EMPTY',
   'NO_CURRENT_TICKET',
   'CONFLICT',
+  'NOT_QUALIFIED',
   'UNAUTHENTICATED',
   'FORBIDDEN',
   'RATE_LIMITED',
@@ -344,6 +385,8 @@ export const API_ROUTES = {
   dashboard: { method: 'GET', path: '/v1/branches/{branchId}/dashboard', params: BranchParamsSchema, response: DashboardSchema },
   forecast: { method: 'GET', path: '/v1/branches/{branchId}/forecast', params: BranchParamsSchema, query: ForecastQuerySchema, response: ForecastSchema },
   recommendations: { method: 'GET', path: '/v1/branches/{branchId}/recommendations', params: BranchParamsSchema, response: z.array(RecommendationSchema) },
+  approveRecommendation: { method: 'POST', path: '/v1/branches/{branchId}/recommendations/{recommendationId}/approve', params: RecommendationParamsSchema, response: z.object({ recommendation: RecommendationSchema, counter: CounterViewSchema }).strict() },
+  listStaff: { method: 'GET', path: '/v1/branches/{branchId}/staff', params: BranchParamsSchema, response: z.array(StaffViewSchema) },
   regionOverview: { method: 'GET', path: '/v1/regions/overview', response: z.array(OverviewRowSchema) },
   demoReset: { method: 'POST', path: '/v1/demo/reset', body: DemoResetRequestSchema, response: DemoResetResponseSchema },
   simulationTick: { method: 'POST', path: '/v1/demo/simulation/tick', body: SimulationTickRequestSchema, response: TickSummarySchema },
@@ -357,6 +400,7 @@ export type UpdateCounterRequest = z.infer<typeof UpdateCounterRequestSchema>;
 export type TransferRequest = z.infer<typeof TransferRequestSchema>;
 export type UpdateTicketStatusRequest = z.infer<typeof UpdateTicketStatusRequestSchema>;
 export type UpdateServiceSettingsRequest = z.infer<typeof UpdateServiceSettingsRequestSchema>;
+export type StaffView = z.infer<typeof StaffViewSchema>;
 export type ServiceSettingsView = z.infer<typeof ServiceSettingsSchema>;
 export type BranchSummary = z.infer<typeof BranchSummarySchema>;
 export type BranchDetail = z.infer<typeof BranchDetailSchema>;
