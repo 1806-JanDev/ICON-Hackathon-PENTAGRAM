@@ -4,7 +4,7 @@ Each task is small, independently testable, ordered by dependency, and lists the
 requirements it satisfies (`_Requirements:_`) and how we know it is done (`Done when:`).
 Work tasks top to bottom; a task may start only when the tasks it depends on are done.
 
-Legend: `[x]` done · `[ ]` to do · **Blocked by Dx** = waits for that design decision in design.md section 1.
+Legend: `[x]` done · `[ ]` to do · **Blocked by Dx** = depended on that design decision in design.md section 1 (all approved 2026-12-02).
 
 > The frontend foundation from PR #1 (in-browser demo store, customer, teller and manager
 > screens) already covers parts of R1–R7, R12 and R13. Tasks 2–3 refactor it rather than
@@ -14,7 +14,7 @@ Legend: `[x]` done · `[ ]` to do · **Blocked by Dx** = waits for that design d
 
 ## Phase 0 — Approval gate
 
-- [ ] 0. Review and approve design decisions D1–D10
+- [x] 0. Review and approve design decisions D1–D10 (approved by Whiz, 2026-12-02)
   - Team reviews design.md section 1 and marks each decision APPROVED or CHANGED.
   - Done when: every row in design.md section 1 shows APPROVED (or the replacement decision) with reviewer name and date.
   - _Requirements: all_

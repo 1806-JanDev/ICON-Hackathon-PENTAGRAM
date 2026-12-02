@@ -3,9 +3,9 @@
 This document describes **how** BranchPulse meets [requirements.md](requirements.md).
 Requirement references look like `R6.7` (Requirement 6, criterion 7), `NFR-2`, `SR-6`, `E-10`.
 
-> **Approval gate.** Section 1 lists the major design decisions. Each is marked
-> **PENDING** until a human approves it. Implementation tasks that depend on a decision
-> are blocked until it is approved (see tasks.md, task 0).
+> **Approval gate.** Section 1 lists the major design decisions. All ten were
+> approved by Whiz on 2026-12-02. Any new major decision must be added to this table
+> as PENDING and approved before the tasks that depend on it start.
 
 ---
 
@@ -13,16 +13,16 @@ Requirement references look like `R6.7` (Requirement 6, criterion 7), `NFR-2`, `
 
 | ID | Decision | Recommendation | Alternatives | Status |
 | --- | --- | --- | --- | --- |
-| D1 | Infrastructure as code | **AWS Amplify Gen 2** (TypeScript, CDK underneath): one tool for hosting, Cognito, Lambda, DynamoDB and a REST API via its CDK escape hatch | AWS CDK app + Amplify Hosting only; AWS SAM | PENDING |
-| D2 | Staff authentication | **Amazon Cognito user pool** with groups `teller`, `branch-manager`, `area-manager`; custom attributes `branchId`, `regionIds`; 3 synthetic demo users | Demo role switcher with no sign-in (faster, but staff APIs would be open) | PENDING |
-| D3 | Live updates | **Polling every 5 s** with TanStack Query; pauses when tab hidden | API Gateway WebSocket push (more moving parts) | PENDING |
-| D4 | Where simulation runs | **Server-side endpoint** `POST /v1/demo/simulation/tick`, called every 5 s by the presenter's browser while "Simulate traffic" is on. All viewers see the same traffic; costs nothing when off | EventBridge Scheduler Lambda (1-minute minimum, runs even when nobody watches); client-only simulation (each viewer sees different data) | PENDING |
-| D5 | Forecasting method | **Hour-of-day weighted moving average** over 28 days of synthetic history, same weekday weighted higher, plus a fluid queue projection (section 7) | No forecast; Amazon Forecast / SageMaker (out of scope, slow, costly) | PENDING |
-| D6 | Abuse control for check-in | **Max 3 active tickets per device ID** + API Gateway throttling. Device ID is a random UUID in localStorage, never linked to a person | Throttling only; CAPTCHA | PENDING |
-| D7 | Shared domain code | Move `frontend/src/domain/` to a **`shared/` workspace package** used by frontend and Lambdas (npm workspaces) | Copy code into backend | PENDING |
-| D8 | AWS region and account | **ap-southeast-1 (Singapore)**; one team AWS account with IAM Identity Center users and a USD 10 budget alert | ap-southeast-2; personal accounts | PENDING |
-| D9 | Data model | **DynamoDB single table** (section 4) | One table per entity | PENDING |
-| D10 | Frontend data source during transition | Keep the current in-browser demo store behind a `DataSource` interface with two implementations (`local` and `api`), switched by `VITE_DATA_SOURCE` | Delete local store when API is ready | PENDING |
+| D1 | Infrastructure as code | **AWS Amplify Gen 2** (TypeScript, CDK underneath): one tool for hosting, Cognito, Lambda, DynamoDB and a REST API via its CDK escape hatch | AWS CDK app + Amplify Hosting only; AWS SAM | APPROVED (Whiz, 2026-12-02) |
+| D2 | Staff authentication | **Amazon Cognito user pool** with groups `teller`, `branch-manager`, `area-manager`; custom attributes `branchId`, `regionIds`; 3 synthetic demo users | Demo role switcher with no sign-in (faster, but staff APIs would be open) | APPROVED (Whiz, 2026-12-02) |
+| D3 | Live updates | **Polling every 5 s** with TanStack Query; pauses when tab hidden | API Gateway WebSocket push (more moving parts) | APPROVED (Whiz, 2026-12-02) |
+| D4 | Where simulation runs | **Server-side endpoint** `POST /v1/demo/simulation/tick`, called every 5 s by the presenter's browser while "Simulate traffic" is on. All viewers see the same traffic; costs nothing when off | EventBridge Scheduler Lambda (1-minute minimum, runs even when nobody watches); client-only simulation (each viewer sees different data) | APPROVED (Whiz, 2026-12-02) |
+| D5 | Forecasting method | **Hour-of-day weighted moving average** over 28 days of synthetic history, same weekday weighted higher, plus a fluid queue projection (section 7) | No forecast; Amazon Forecast / SageMaker (out of scope, slow, costly) | APPROVED (Whiz, 2026-12-02) |
+| D6 | Abuse control for check-in | **Max 3 active tickets per device ID** + API Gateway throttling. Device ID is a random UUID in localStorage, never linked to a person | Throttling only; CAPTCHA | APPROVED (Whiz, 2026-12-02) |
+| D7 | Shared domain code | Move `frontend/src/domain/` to a **`shared/` workspace package** used by frontend and Lambdas (npm workspaces) | Copy code into backend | APPROVED (Whiz, 2026-12-02) |
+| D8 | AWS region and account | **ap-southeast-1 (Singapore)**; one team AWS account with IAM Identity Center users and a USD 10 budget alert | ap-southeast-2; personal accounts | APPROVED (Whiz, 2026-12-02) |
+| D9 | Data model | **DynamoDB single table** (section 4) | One table per entity | APPROVED (Whiz, 2026-12-02) |
+| D10 | Frontend data source during transition | Keep the current in-browser demo store behind a `DataSource` interface with two implementations (`local` and `api`), switched by `VITE_DATA_SOURCE` | Delete local store when API is ready | APPROVED (Whiz, 2026-12-02) |
 
 ---
 
