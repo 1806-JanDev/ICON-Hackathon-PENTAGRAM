@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
-import type { ServiceCode, UpdateCounterRequest, UpdateServiceSettingsRequest, UpdateTicketStatusRequest } from '@branchpulse/shared';
+import type { IntervalMinutes, ServiceCode, UpdateCounterRequest, UpdateServiceSettingsRequest, UpdateTicketStatusRequest } from '@branchpulse/shared';
 import { FORECAST_REFRESH_MS } from './DataProvider';
 import { useDataSource } from './data-context';
 import { getDeviceId } from './device-id';
@@ -15,7 +15,7 @@ export const queryKeys = {
   counterQueue: (branchId: string, counterId: string) => ['counter-queue', branchId, counterId] as const,
   serviceSettings: (branchId: string) => ['service-settings', branchId] as const,
   dashboard: (branchId: string) => ['dashboard', branchId] as const,
-  forecast: (branchId: string) => ['forecast', branchId] as const,
+  forecast: (branchId: string, interval: IntervalMinutes) => ['forecast', branchId, interval] as const,
   recommendations: (branchId: string) => ['recommendations', branchId] as const,
   overview: ['overview'] as const,
 };
@@ -69,11 +69,11 @@ export function useDashboard(branchId: string | undefined) {
   return useQuery({ queryKey: queryKeys.dashboard(branchId ?? ''), queryFn: () => source.dashboard(branchId ?? ''), enabled: Boolean(branchId) });
 }
 
-export function useForecast(branchId: string | undefined) {
+export function useForecast(branchId: string | undefined, intervalMinutes: IntervalMinutes = 60) {
   const source = useDataSource();
   return useQuery({
-    queryKey: queryKeys.forecast(branchId ?? ''),
-    queryFn: () => source.forecast(branchId ?? ''),
+    queryKey: queryKeys.forecast(branchId ?? '', intervalMinutes),
+    queryFn: () => source.forecast(branchId ?? '', intervalMinutes),
     enabled: Boolean(branchId),
     refetchInterval: FORECAST_REFRESH_MS,
   });

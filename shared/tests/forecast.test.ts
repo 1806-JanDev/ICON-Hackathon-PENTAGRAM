@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { arrivalProfile, forecastBranch, projectQueue, todayRatio } from '../src/domain/forecast';
+import { arrivalProfile, todayRatio } from '../src/domain/forecast';
+import { predictBranch, projectIntervals } from '../src/domain/prediction';
 import { localDateKey } from '../src/domain/time';
 import type { DemoState, HistoryRow, Ticket } from '../src/domain/types';
 import { at, emptyState } from './fixtures';
@@ -51,13 +52,14 @@ describe('todayRatio', () => {
   });
 });
 
-describe('projectQueue', () => {
+describe('projectIntervals', () => {
   it('runs the fluid queue model and counters needed at 85% utilisation', () => {
-    const rows = projectQueue({
-      hours: [{ hour: 10, expectedArrivals: 9 }, { hour: 11, expectedArrivals: 9 }, { hour: 12, expectedArrivals: 9 }],
+    const rows = projectIntervals({
+      intervals: [{ startMinute: 600, expectedArrivals: 9 }, { startMinute: 660, expectedArrivals: 9 }, { startMinute: 720, expectedArrivals: 9 }],
+      intervalMinutes: 60,
       startQueue: 0,
-      openCounters: 1,
-      avgServiceMinutes: 9,
+      effectiveCounters: 1,
+      serviceMinutes: 9,
     });
     expect(rows.map((r) => r.projectedQueue)).toEqual([0, 2, 5]);
     expect(rows.map((r) => r.projectedWaitMinutes)).toEqual([0, 18, 45]);
@@ -65,31 +67,31 @@ describe('projectQueue', () => {
   });
 
   it('returns null wait when no counter is open', () => {
-    const [row] = projectQueue({ hours: [{ hour: 10, expectedArrivals: 3 }], startQueue: 2, openCounters: 0, avgServiceMinutes: 5 });
-    expect(row?.projectedWaitMinutes).toBeNull();
+    const [row] = projectIntervals({ intervals: [{ startMinute: 600, expectedArrivals: 3 }], intervalMinutes: 60, startQueue: 2, effectiveCounters: 0, serviceMinutes: 5 });
+    expect(row).toMatchObject({ projectedWaitMinutes: null, utilization: null, load: 'unstaffed' });
   });
 });
 
-describe('forecastBranch', () => {
+describe('predictBranch (hourly)', () => {
   it('forecasts the rest of today from history and today so far (R8.1)', () => {
     const state: DemoState = { ...emptyState(), history: history(), tickets: arrivalsToday(18, 8, 10) };
-    const f = forecastBranch(state, 'b1', NOW);
+    const f = predictBranch(state, 'b1', NOW);
     const pawning = f.services.find((s) => s.service === 'pawning');
     expect(f.confidence).toBe('low'); // bills-payment has no history
     expect(pawning?.confidence).toBe('normal');
-    expect(pawning?.hours.map((h) => h.hour)).toEqual([10, 11, 12, 13, 14, 15, 16, 17]);
-    expect(pawning?.hours[0]?.expectedArrivals).toBe(9); // 6 x 1.5, none yet this hour
-    expect(pawning?.hours.slice(0, 3).map((h) => h.projectedQueue)).toEqual([0, 2, 5]);
+    expect(pawning?.intervals.map((h) => h.hour)).toEqual([10, 11, 12, 13, 14, 15, 16, 17]);
+    expect(pawning?.intervals[0]?.expectedArrivals).toBe(9); // 6 x 1.5, none yet this hour
+    expect(pawning?.intervals.slice(0, 3).map((h) => h.projectedQueue)).toEqual([0, 2, 5]);
   });
 
   it('falls back to the network profile with under 7 days of history (R8.3)', () => {
     const state: DemoState = { ...emptyState(), history: history(5) };
-    const pawning = forecastBranch(state, 'b1', NOW).services.find((s) => s.service === 'pawning');
+    const pawning = predictBranch(state, 'b1', NOW).services.find((s) => s.service === 'pawning');
     expect(pawning?.confidence).toBe('low');
   });
 
   it('returns no hours after closing', () => {
-    const f = forecastBranch({ ...emptyState(), history: history() }, 'b1', at(19));
-    expect(f.services.every((s) => s.hours.length === 0)).toBe(true);
+    const f = predictBranch({ ...emptyState(), history: history() }, 'b1', at(19));
+    expect(f.services.every((s) => s.intervals.length === 0)).toBe(true);
   });
 });

@@ -11,6 +11,7 @@ export * from './domain/queue';
 export * from './domain/metrics';
 export * from './domain/demand';
 export * from './domain/forecast';
+export * from './domain/prediction';
 export * from './domain/recommendations';
 export * from './domain/seed';
 export * from './domain/simulation';

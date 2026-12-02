@@ -5,6 +5,7 @@ import type {
   Dashboard,
   ErrorCode,
   ForecastView,
+  IntervalMinutes,
   OverviewRow,
   RecommendationView,
   ServiceCode,
@@ -43,7 +44,8 @@ export interface DataSource {
   updateServiceSettings(branchId: string, body: UpdateServiceSettingsRequest): Promise<ServiceSettingsView>;
 
   dashboard(branchId: string): Promise<Dashboard>;
-  forecast(branchId: string): Promise<ForecastView>;
+  /** Prediction engine output for the rest of today, per interval (default 60 min). */
+  forecast(branchId: string, intervalMinutes?: IntervalMinutes): Promise<ForecastView>;
   recommendations(branchId: string): Promise<RecommendationView[]>;
   regionOverview(): Promise<OverviewRow[]>;
 

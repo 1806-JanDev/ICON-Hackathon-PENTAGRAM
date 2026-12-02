@@ -1,5 +1,6 @@
-import { forecastBranch } from './domain/forecast';
+import type { IntervalMinutes } from './domain/forecast';
 import { branchMetrics, branchPulse, ticketPosition, type BranchPulse } from './domain/metrics';
+import { predictBranch } from './domain/prediction';
 import { recommend } from './domain/recommendations';
 import { configuredServiceMinutes } from './domain/settings';
 import type { Branch, Counter, DemoState, Ticket } from './domain/types';
@@ -116,28 +117,48 @@ export function toDashboard(state: DemoState, branchId: string, now: number): Da
   };
 }
 
-export function toForecastView(state: DemoState, branchId: string, now: number): ForecastView {
-  const f = forecastBranch(state, branchId, now);
+/** Minutes since midnight as HH:MM. */
+function clock(minute: number): string {
+  return `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
+}
+
+export function toForecastView(state: DemoState, branchId: string, now: number, intervalMinutes: IntervalMinutes = 60): ForecastView {
+  const p = predictBranch(state, branchId, now, intervalMinutes);
   return {
-    generatedAt: iso(f.generatedAt),
-    confidence: f.confidence,
-    hours: f.services.flatMap((s) =>
-      s.hours.map((h) => ({
-        hour: h.hour,
-        service: s.service,
-        expectedArrivals: h.expectedArrivals,
-        projectedQueue: h.projectedQueue,
-        projectedWaitMinutes: h.projectedWaitMinutes,
-        countersNeeded: h.countersNeeded,
+    generatedAt: iso(p.generatedAt),
+    intervalMinutes: p.intervalMinutes,
+    confidence: p.confidence,
+    disclaimer: p.disclaimer,
+    services: p.services.map((s) => ({
+      service: s.service,
+      confidence: s.confidence,
+      now: s.now,
+      totals: {
+        expectedArrivals: s.totals.expectedArrivals,
+        workloadMinutes: s.totals.workloadMinutes,
+        peakUtilization: s.totals.peakUtilization,
+        peakStart: s.totals.peakStartMinute === null ? null : clock(s.totals.peakStartMinute),
+      },
+      basis: s.basis,
+      explanation: s.explanation,
+      intervals: s.intervals.map((i) => ({
+        start: clock(i.startMinute),
+        expectedArrivals: i.expectedArrivals,
+        projectedQueue: i.projectedQueue,
+        projectedWaitMinutes: i.projectedWaitMinutes,
+        workloadMinutes: i.workloadMinutes,
+        utilization: i.utilization,
+        load: i.load,
+        countersNeeded: i.countersNeeded,
       })),
-    ),
+    })),
   };
 }
 
 export function toRecommendations(state: DemoState, branchId: string, now: number): RecommendationView[] {
   return recommend(
     branchPulse(state, branchId, now),
-    forecastBranch(state, branchId, now),
+    predictBranch(state, branchId, now, 60),
     state.counters.filter((c) => c.branchId === branchId),
   );
 }
