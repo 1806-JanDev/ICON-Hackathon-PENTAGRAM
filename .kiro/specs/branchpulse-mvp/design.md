@@ -23,7 +23,7 @@ Requirement references look like `R6.7` (Requirement 6, criterion 7), `NFR-2`, `
 | D8 | AWS region and account | **ap-southeast-1 (Singapore)**; one team AWS account with IAM Identity Center users and a USD 10 budget alert | ap-southeast-2; personal accounts | APPROVED (Whiz, 2026-12-02) |
 | D9 | Data model | **DynamoDB single table** (section 4) | One table per entity | APPROVED (Whiz, 2026-12-02) |
 | D10 | Frontend data source during transition | Keep the current in-browser demo store behind a `DataSource` interface with two implementations (`local` and `api`), switched by `VITE_DATA_SOURCE` | Delete local store when API is ready | APPROVED (Whiz, 2026-12-02) |
-| D11 | Call order for counters that handle several services | **Primary-first**: a counter calls its primary service in FIFO order, and serves its backup services (oldest check-in first) only when the primary line is empty. Backup counters add capacity to wait estimates at a configurable share (default 0.5) | Longest-wait: every service the counter handles in one FIFO line (fairer across services, but primary lines get slower). Both are implemented as `settings.callPolicy` | AWAITING APPROVAL |
+| D11 | Call order for counters that handle several services | **Primary-first**: a counter calls its primary service in FIFO order, and serves its backup services (oldest check-in first) only when the primary line is empty. Backup counters add capacity to wait estimates at a configurable share (default 0.5) | Longest-wait: every service the counter handles in one FIFO line (fairer across services, but primary lines get slower). Both are implemented as `settings.callPolicy` | APPROVED (Whiz, 2026-12-02) |
 
 ---
 
