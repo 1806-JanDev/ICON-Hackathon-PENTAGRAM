@@ -66,7 +66,7 @@ describe('LocalDataSource staff queue operations', () => {
       clock: () => 1_000_000,
     });
     await s.createTicket('b1', 'bills-payment', DEVICE);
-    await s.createTicket('b1', 'pawning', DEVICE);
+    await s.createTicket('b1', 'pawning', '0b8f6c2e-1d3a-4c5b-9e7f-998877665544'); // a second customer
     expect((await s.counterQueue('b1', 'c1')).map((t) => t.displayNumber)).toEqual(['P-001', 'B-001']);
   });
 
@@ -144,5 +144,36 @@ describe('LocalDataSource recommendations', () => {
   it('lists staff with unknown training marked as null', async () => {
     const s = busyBranch();
     expect(await s.listStaff('b1')).toEqual([{ id: 's1', label: 'Floater', qualifications: ['pawning'], status: 'available', counterLabel: null }]);
+  });
+});
+
+describe('LocalDataSource what-if simulator', () => {
+  function branch(actor?: StaffActor) {
+    const state = emptyState([counter({ id: 'c1', staffId: 's1' }), counter({ id: 'c2', label: 'Counter 2', isOpen: false })]);
+    state.staff = [
+      { id: 's1', branchId: 'b1', label: 'Teller One', qualifications: ['pawning'], onBreak: false },
+      { id: 's2', branchId: 'b1', label: 'Teller Two', qualifications: ['bills-payment'], onBreak: false },
+    ];
+    return new LocalDataSource({ initialState: state, persist: false, clock: () => new Date(2026, 11, 2, 9, 0).getTime(), actor });
+  }
+  const plan = (staffId: string) => [
+    { counterId: 'c1', isOpen: true, service: 'pawning' as const, capabilities: ['pawning' as const], staffId: 's1' },
+    { counterId: 'c2', isOpen: true, service: 'pawning' as const, capabilities: ['pawning' as const], staffId },
+  ];
+
+  it('compares the plans without changing the branch', async () => {
+    const s = branch();
+    for (let i = 0; i < 6; i += 1) await s.createTicket('b1', 'pawning', `0b8f6c2e-1d3a-4c5b-9e7f-11223344556${i}`);
+    const r = await s.whatIf('b1', { horizonMinutes: 60, scenarioB: [plan('x')[0]!, { ...plan('x')[1]!, staffId: 's3' }] }).catch((e: unknown) => e);
+    expect(r).toMatchObject({ code: 'VALIDATION_FAILED' }); // unknown staff member
+    const result = await s.whatIf('b1', { horizonMinutes: 60, scenarioB: [plan('x')[0]!, { ...plan('x')[1]!, isOpen: false, staffId: null }] });
+    expect(result).toMatchObject({ runs: 30, alreadyWaiting: 6, changes: [] });
+    expect(result.b.metrics).toEqual(result.a.metrics);
+    expect((await s.listCounters('b1'))[1]?.isOpen).toBe(false);
+  });
+
+  it('refuses untrained staff and non-managers', async () => {
+    await expect(branch().whatIf('b1', { scenarioB: plan('s2') })).rejects.toMatchObject({ code: 'NOT_QUALIFIED' });
+    await expect(branch({ role: 'teller', branchId: 'b1' }).whatIf('b1', { scenarioB: plan('s1') })).rejects.toMatchObject({ code: 'FORBIDDEN' });
   });
 });

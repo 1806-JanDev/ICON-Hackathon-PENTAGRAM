@@ -3,13 +3,16 @@ import { REGIONS, getService, type ServiceCode } from '@branchpulse/shared';
 import { Button, Card, CardHeader, EmptyState, PageHeader, PulseBadge, ServiceIcon, buttonClasses, useToast } from '@/components/ui';
 import { formatWait } from '@/lib/format';
 import { errorMessage } from '@/services/data-source';
-import { useBranch, useCreateTicket } from '@/services/queries';
+import { useBranch, useCreateTicket, useMyTickets } from '@/services/queries';
 import { QueryState } from '../shared/QueryState';
 
 export function BranchDetailPage() {
   const { branchId = '' } = useParams();
   const query = useBranch(branchId);
   const create = useCreateTicket(branchId);
+  const myTickets = useMyTickets();
+  // One ticket per customer (R2.6): the server enforces it; the page explains it up front.
+  const active = myTickets.data?.find((t) => t.status === 'waiting' || t.status === 'serving');
   const { notify } = useToast();
   const navigate = useNavigate();
 
@@ -39,6 +42,17 @@ export function BranchDetailPage() {
               description={`${branch.address} · Open ${branch.opensAt}–${branch.closesAt}`}
               actions={<PulseBadge level={branch.pulse.level} />}
             />
+            {active && (
+              <div role="status" className="mb-4 flex flex-col gap-3 rounded-xl border border-brand-200 bg-brand-50 px-5 py-4 sm:flex-row sm:items-center">
+                <p className="flex-1 text-sm text-slate-800">
+                  You already have ticket <strong>{active.displayNumber}</strong> at {active.branchName}. One ticket per customer: cancel it or wait
+                  until you are served to get another.
+                </p>
+                <Link to={`/customer/tickets/${active.token}`} className={buttonClasses('primary', 'sm')}>
+                  View my ticket
+                </Link>
+              </div>
+            )}
             <Card>
               <CardHeader title="Choose a service" description="Estimates update live as tellers call customers." />
               <ul className="divide-y divide-slate-100">
@@ -60,7 +74,7 @@ export function BranchDetailPage() {
                             {s.waiting} waiting · {s.openCounters} {s.openCounters === 1 ? 'counter' : 'counters'}
                           </p>
                         </div>
-                        <Button onClick={() => getTicket(s.service)} disabled={create.isPending} aria-label={`Get a ticket for ${def.label}`}>
+                        <Button onClick={() => getTicket(s.service)} disabled={create.isPending || Boolean(active)} aria-label={`Get a ticket for ${def.label}`}>
                           Get ticket
                         </Button>
                       </div>
@@ -70,7 +84,7 @@ export function BranchDetailPage() {
               </ul>
             </Card>
             <p className="mt-4 text-xs text-slate-500">
-              No name or phone number needed. Up to 3 active tickets per device.
+              No name or phone number needed. One active ticket per customer at a time.
             </p>
           </>
         )}

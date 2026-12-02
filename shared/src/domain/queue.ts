@@ -1,5 +1,6 @@
 import { fail } from './errors';
 import { formatTicketNumber } from './services';
+import { startOfLocalDay } from './time';
 import type { Counter, DemoState, Result, ServiceCode, Ticket, TicketSource, TicketStatus } from './types';
 import { checkTrained } from './workforce';
 
@@ -9,7 +10,12 @@ import { checkTrained } from './workforce';
  */
 
 /** Requirement 2.6: at most this many waiting/serving tickets per device. */
-export const MAX_ACTIVE_TICKETS_PER_DEVICE = 3;
+/**
+ * One active ticket per customer (device) at a time, across all branches and
+ * services. Finishing or cancelling the ticket frees the customer to take
+ * another. Tickets from earlier days never count.
+ */
+export const MAX_ACTIVE_TICKETS_PER_DEVICE = 1;
 
 function ok<T>(state: DemoState, value: T): Result<T> {
   return { ok: true, state, value };
@@ -47,6 +53,12 @@ export function ticketsForDevice(state: DemoState, deviceId: string): Ticket[] {
   return state.tickets.filter((t) => t.deviceId === deviceId);
 }
 
+/** The device's tickets still waiting or being served today. */
+export function activeTicketsForDevice(state: DemoState, deviceId: string, now: number): Ticket[] {
+  const today = startOfLocalDay(now);
+  return ticketsForDevice(state, deviceId).filter((t) => isActive(t) && t.createdAt >= today);
+}
+
 function nextNumber(state: DemoState, branchId: string, service: ServiceCode) {
   const key = queueKey(branchId, service);
   const number = (state.lastNumbers[key] ?? 0) + 1;
@@ -71,11 +83,13 @@ export function joinQueue(state: DemoState, input: JoinQueueInput): Result<Ticke
     return fail('SERVICE_NOT_OFFERED', 'This branch does not offer that service.');
   }
   if (input.deviceId !== null) {
-    const active = ticketsForDevice(state, input.deviceId).filter(isActive).length;
-    if (active >= MAX_ACTIVE_TICKETS_PER_DEVICE) {
+    const active = activeTicketsForDevice(state, input.deviceId, input.now);
+    if (active.length >= MAX_ACTIVE_TICKETS_PER_DEVICE) {
+      const current = active[0];
+      const branchName = state.branches.find((b) => b.id === current?.branchId)?.name ?? 'a branch';
       return fail(
         'TICKET_LIMIT_REACHED',
-        `You already have ${MAX_ACTIVE_TICKETS_PER_DEVICE} active tickets. Cancel one to get another.`,
+        `You already have ticket ${current?.displayNumber ?? ''} at ${branchName}. Only one ticket per customer: cancel it or wait until you are served to get another.`,
       );
     }
   }

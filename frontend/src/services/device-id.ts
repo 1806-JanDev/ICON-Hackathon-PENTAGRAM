@@ -5,7 +5,7 @@ let memoryId: string | null = null;
 
 /**
  * Random identifier for this browser, used only to find "My tickets" and to
- * enforce the 3-active-ticket limit (D6). It is not linked to any person.
+ * enforce one active ticket per customer (R2.6). It is not linked to any person.
  * Falls back to an in-memory id when storage is blocked.
  */
 export function getDeviceId(): string {

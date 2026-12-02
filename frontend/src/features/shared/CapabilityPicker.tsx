@@ -2,7 +2,7 @@ import { getService, type CounterView, type ServiceCode } from '@branchpulse/sha
 import { cx } from '@/lib/format';
 
 type CapabilityPickerProps = {
-  counter: CounterView;
+  counter: Pick<CounterView, 'label' | 'service' | 'capabilities'>;
   services: ServiceCode[];
   disabled?: boolean;
   onChange: (capabilities: ServiceCode[]) => void;

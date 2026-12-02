@@ -17,5 +17,6 @@ export * from './domain/recommendation-approval';
 export * from './domain/workforce';
 export * from './domain/seed';
 export * from './domain/simulation';
+export * from './domain/whatif';
 export * from './schemas';
 export * from './views';

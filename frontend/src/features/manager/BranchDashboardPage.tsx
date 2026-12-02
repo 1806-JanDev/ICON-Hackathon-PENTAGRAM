@@ -66,7 +66,14 @@ function Dashboard({ branches, branch, onBranch }: DashboardProps) {
         eyebrow="Branch manager"
         title={branch.name}
         description="Live queues, counters, forecast and today's performance."
-        actions={<PulseBadge level={branch.pulse.level} />}
+        actions={
+          <>
+            <Link to={`/manager/what-if?branch=${branch.id}`} className="text-sm font-medium text-brand-700 hover:underline">
+              Test changes in the what-if simulator →
+            </Link>
+            <PulseBadge level={branch.pulse.level} />
+          </>
+        }
       />
       <div className="mb-6 max-w-md">
         <BranchPicker branches={branches} value={branch.id} onChange={onBranch} />
