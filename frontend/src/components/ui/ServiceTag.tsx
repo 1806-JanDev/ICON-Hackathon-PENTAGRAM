@@ -1,5 +1,5 @@
-import { getService } from '@/domain/services';
-import type { ServiceCode } from '@/domain/types';
+import { getService } from '@branchpulse/shared';
+import type { ServiceCode } from '@branchpulse/shared';
 import { cx } from '@/lib/format';
 
 const COLORS: Record<ServiceCode, string> = {

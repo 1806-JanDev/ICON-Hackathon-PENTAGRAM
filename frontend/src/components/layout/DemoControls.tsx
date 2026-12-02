@@ -1,15 +1,18 @@
 import { Button, Switch, useToast } from '@/components/ui';
-import { useDemoStore } from '@/state/demo-store-context';
+import { errorMessage } from '@/services/data-source';
+import { useSimulation } from '@/services/data-context';
+import { useDemoReset } from '@/services/queries';
 
 export function DemoControls({ compact = false }: { compact?: boolean }) {
-  const { isSimulating, actions } = useDemoStore();
+  const { isSimulating, setSimulating } = useSimulation();
+  const reset = useDemoReset();
   const { notify } = useToast();
   return (
     <div className={compact ? 'flex items-center gap-3' : 'flex flex-col gap-3'}>
       <Switch
         checked={isSimulating}
         onChange={(on) => {
-          actions.setSimulating(on);
+          setSimulating(on);
           notify(on ? 'Simulated branch traffic is on.' : 'Simulated branch traffic is off.');
         }}
         label="Simulate traffic"
@@ -17,10 +20,13 @@ export function DemoControls({ compact = false }: { compact?: boolean }) {
       <Button
         variant="ghost"
         size="sm"
-        onClick={() => {
-          actions.resetDemo();
-          notify('Demo data was reset.', 'success');
-        }}
+        disabled={reset.isPending}
+        onClick={() =>
+          reset.mutate(undefined, {
+            onSuccess: () => notify('Demo data was reset.', 'success'),
+            onError: (e) => notify(errorMessage(e), 'error'),
+          })
+        }
       >
         Reset demo data
       </Button>

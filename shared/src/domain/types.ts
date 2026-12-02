@@ -1,7 +1,7 @@
 /**
  * Core BranchPulse domain types. Names follow the glossary in
- * .kiro/steering/product.md (Branch, Service, Ticket, Counter, Pulse).
- * These are pure data types with no UI or storage concerns.
+ * .kiro/steering/product.md and .kiro/specs/branchpulse-mvp/requirements.md.
+ * Pure data types: no UI, storage or AWS concerns.
  */
 
 export type ServiceCode =
@@ -26,7 +26,7 @@ export interface ServiceDefinition {
   /** Letter shown in front of the ticket number, e.g. "P-012". */
   prefix: string;
   description: string;
-  /** Typical minutes a teller spends per customer, used for wait estimates. */
+  /** Default minutes per customer, used until enough live samples exist. */
   avgServiceMinutes: number;
 }
 
@@ -45,6 +45,8 @@ export interface Branch {
   opensAt: string;
   closesAt: string;
   services: ServiceCode[];
+  /** Synthetic demand multiplier (0.7 to 1.4) used by the demo data model. */
+  demandFactor: number;
 }
 
 export interface Counter {
@@ -53,7 +55,7 @@ export interface Counter {
   label: string;
   service: ServiceCode;
   isOpen: boolean;
-  /** Synthetic staff display name. */
+  /** Synthetic staff display label. */
   staffName: string;
   currentTicketId: string | null;
 }
@@ -62,6 +64,8 @@ export interface Ticket {
   id: string;
   /** Random, unguessable token the customer uses to look up the ticket. */
   token: string;
+  /** Random device identifier for app check-ins; null for walk-ins. Never linked to a person. */
+  deviceId: string | null;
   branchId: string;
   service: ServiceCode;
   number: number;
@@ -74,6 +78,18 @@ export interface Ticket {
   counterId: string | null;
 }
 
+/** Aggregated history for one branch, service and business hour of a past day. */
+export interface HistoryRow {
+  branchId: string;
+  /** Local calendar date, YYYY-MM-DD. */
+  date: string;
+  hour: number;
+  service: ServiceCode;
+  arrivals: number;
+  served: number;
+  noShows: number;
+}
+
 export interface DemoState {
   version: number;
   branches: Branch[];
@@ -81,10 +97,32 @@ export interface DemoState {
   tickets: Ticket[];
   /** Last issued ticket number, keyed by `${branchId}:${service}`. */
   lastNumbers: Record<string, number>;
-  /** Tokens of tickets created from this browser ("My tickets"). */
-  myTicketTokens: string[];
+  /** 28 days of synthetic hourly history used by the forecast. */
+  history: HistoryRow[];
 }
 
-export type Result<T = undefined> =
-  | { ok: true; state: DemoState; value: T }
-  | { ok: false; error: string };
+/** Error codes shared with the API (requirements.md, error scenarios). */
+export type ErrorCode =
+  | 'VALIDATION_FAILED'
+  | 'NOT_FOUND'
+  | 'SERVICE_NOT_OFFERED'
+  | 'TICKET_LIMIT_REACHED'
+  | 'TICKET_NOT_CANCELLABLE'
+  | 'COUNTER_CLOSED'
+  | 'COUNTER_BUSY'
+  | 'QUEUE_EMPTY'
+  | 'NO_CURRENT_TICKET'
+  | 'CONFLICT'
+  | 'UNAUTHENTICATED'
+  | 'FORBIDDEN'
+  | 'RATE_LIMITED'
+  | 'NOT_AVAILABLE'
+  | 'INTERNAL_ERROR';
+
+export interface DomainFailure {
+  ok: false;
+  code: ErrorCode;
+  error: string;
+}
+
+export type Result<T = undefined> = { ok: true; state: DemoState; value: T } | DomainFailure;

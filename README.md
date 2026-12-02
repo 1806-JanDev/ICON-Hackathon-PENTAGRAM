@@ -32,16 +32,30 @@ on its own) and **Reset demo data**.
 
 ## Run it
 
+The repo is an npm workspace with two packages: `shared/` (domain logic, API
+schemas) and `frontend/` (React app).
+
 ```bash
-cd frontend
-npm install
-npm run dev        # http://localhost:5173
-npm test           # unit + UI flow tests (Vitest)
+npm install                       # from the repo root
+npm run dev --workspace frontend  # http://localhost:5173
+npm test                          # all workspaces (Vitest)
 npm run lint
-npm run build      # type check + production build into frontend/dist
+npm run typecheck
+npm run build                     # production build into frontend/dist
 ```
 
 Requires Node.js 20 or newer.
+
+## Shared package (`shared/`)
+
+Pure TypeScript with no React or AWS dependencies, used by the frontend now and
+by the Lambda backend later (spec decision D7):
+
+- `src/domain/`: queue rules, wait estimates, metrics, forecast, staffing
+  recommendations, demand model, seed data and simulation
+  (spec design.md sections 7 to 10)
+- `src/schemas.ts`: zod schemas and types for every API route (design.md section 5)
+- `src/views.ts`: maps domain state to API response shapes
 
 ## Frontend structure
 
@@ -51,17 +65,14 @@ frontend/src/
 ├── components/
 │   ├── layout/      # AppShell (header, sub-nav, mobile menu), demo controls
 │   └── ui/          # Design system: Button, Card, Badge, StatCard, fields, Switch, BarChart, Toast…
-├── domain/          # Pure business logic: queue rules, wait estimates, metrics, staffing insights
-├── data/            # Synthetic seed data (seeded random, repeatable)
-├── state/           # Demo store (React context) + localStorage persistence + traffic simulation
+├── services/        # DataSource interface, LocalDataSource (in-browser demo backend), TanStack Query hooks
 ├── features/        # Pages by role: home, customer, employee, manager
 └── lib/             # Formatting helpers
 ```
 
-`domain/` has no React or browser dependencies, so it can move to `shared/` or
-`backend/src/domain/` unchanged when the API Gateway + Lambda backend is built.
-The store's action functions are the seam where API calls will replace local
-state.
+Pages read data only through the hooks in `services/queries.ts`, which call a
+`DataSource`. Today that is `LocalDataSource` (demo data in the browser); the
+AWS API will plug in as `ApiDataSource` without page changes (decision D10).
 
 ## Design system
 

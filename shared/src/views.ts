@@ -1,0 +1,153 @@
+import { forecastBranch } from './domain/forecast';
+import { branchMetrics, branchPulse, ticketPosition, type BranchPulse } from './domain/metrics';
+import { recommend } from './domain/recommendations';
+import type { Branch, Counter, DemoState, Ticket } from './domain/types';
+import type {
+  BranchDetail,
+  BranchSummary,
+  CounterView,
+  Dashboard,
+  ForecastView,
+  OverviewRow,
+  RecommendationView,
+  StaffTicketView,
+  TicketView,
+} from './schemas';
+
+/**
+ * Maps domain state to the API response shapes in schemas.ts. Used by the
+ * in-browser data source now and by the Lambda handlers later, so both return
+ * exactly the same payloads. Views never expose deviceId (SR-3).
+ */
+
+const iso = (ms: number): string => new Date(ms).toISOString();
+const isoOrNull = (ms: number | null): string | null => (ms === null ? null : iso(ms));
+
+function pulseView(p: BranchPulse): BranchSummary['pulse'] {
+  return {
+    level: p.level,
+    totalWaiting: p.totalWaiting,
+    openCounters: p.openCounters,
+    maxWaitMinutes: p.maxWaitMinutes,
+    services: p.services.map(({ service, waiting, openCounters, estimatedWaitMinutes, level }) => ({
+      service,
+      waiting,
+      openCounters,
+      estimatedWaitMinutes,
+      level,
+    })),
+  };
+}
+
+export function toBranchSummary(state: DemoState, branch: Branch, now: number): BranchSummary {
+  return {
+    id: branch.id,
+    name: branch.name,
+    city: branch.city,
+    regionId: branch.regionId,
+    opensAt: branch.opensAt,
+    closesAt: branch.closesAt,
+    services: branch.services,
+    pulse: pulseView(branchPulse(state, branch.id, now)),
+  };
+}
+
+export function toBranchDetail(state: DemoState, branch: Branch, now: number): BranchDetail {
+  return { ...toBranchSummary(state, branch, now), address: branch.address };
+}
+
+export function toTicketView(state: DemoState, ticket: Ticket, now: number): TicketView {
+  const branch = state.branches.find((b) => b.id === ticket.branchId);
+  const counter = state.counters.find((c) => c.id === ticket.counterId);
+  const { position, estimatedWaitMinutes } = ticketPosition(state, ticket, now);
+  return {
+    token: ticket.token,
+    branchId: ticket.branchId,
+    branchName: branch?.name ?? '',
+    branchAddress: branch?.address ?? '',
+    service: ticket.service,
+    displayNumber: ticket.displayNumber,
+    status: ticket.status,
+    source: ticket.source,
+    createdAt: iso(ticket.createdAt),
+    calledAt: isoOrNull(ticket.calledAt),
+    completedAt: isoOrNull(ticket.completedAt),
+    position,
+    estimatedWaitMinutes,
+    counterLabel: ticket.status === 'serving' ? (counter?.label ?? null) : null,
+  };
+}
+
+export function toStaffTicketView(ticket: Ticket): StaffTicketView {
+  return {
+    id: ticket.id,
+    displayNumber: ticket.displayNumber,
+    service: ticket.service,
+    status: ticket.status,
+    source: ticket.source,
+    createdAt: iso(ticket.createdAt),
+    calledAt: isoOrNull(ticket.calledAt),
+  };
+}
+
+export function toCounterView(state: DemoState, counter: Counter): CounterView {
+  const current = state.tickets.find((t) => t.id === counter.currentTicketId);
+  return {
+    id: counter.id,
+    label: counter.label,
+    staffLabel: counter.staffName,
+    service: counter.service,
+    isOpen: counter.isOpen,
+    current: current ? toStaffTicketView(current) : null,
+  };
+}
+
+export function toDashboard(state: DemoState, branchId: string, now: number): Dashboard {
+  const metrics = branchMetrics(state, branchId, now);
+  return {
+    pulse: pulseView(branchPulse(state, branchId, now)),
+    today: metrics,
+    counters: state.counters.filter((c) => c.branchId === branchId).map((c) => toCounterView(state, c)),
+  };
+}
+
+export function toForecastView(state: DemoState, branchId: string, now: number): ForecastView {
+  const f = forecastBranch(state, branchId, now);
+  return {
+    generatedAt: iso(f.generatedAt),
+    confidence: f.confidence,
+    hours: f.services.flatMap((s) =>
+      s.hours.map((h) => ({
+        hour: h.hour,
+        service: s.service,
+        expectedArrivals: h.expectedArrivals,
+        projectedQueue: h.projectedQueue,
+        projectedWaitMinutes: h.projectedWaitMinutes,
+        countersNeeded: h.countersNeeded,
+      })),
+    ),
+  };
+}
+
+export function toRecommendations(state: DemoState, branchId: string, now: number): RecommendationView[] {
+  return recommend(
+    branchPulse(state, branchId, now),
+    forecastBranch(state, branchId, now),
+    state.counters.filter((c) => c.branchId === branchId),
+  );
+}
+
+export function toOverviewRow(state: DemoState, branch: Branch, now: number): OverviewRow {
+  const pulse = branchPulse(state, branch.id, now);
+  return {
+    branchId: branch.id,
+    name: branch.name,
+    city: branch.city,
+    regionId: branch.regionId,
+    level: pulse.level,
+    totalWaiting: pulse.totalWaiting,
+    maxWaitMinutes: pulse.maxWaitMinutes,
+    openCounters: pulse.openCounters,
+    servedToday: branchMetrics(state, branch.id, now).servedToday,
+  };
+}
