@@ -2,8 +2,9 @@ import { arrivalRate, NO_SHOW_PROBABILITY, sampleArrivals, sampleServiceMinutes 
 import { queueKey } from './queue';
 import { createRandom, randomInt, randomToken, type Random } from './random';
 import { formatTicketNumber } from './services';
+import { defaultQueueSettings } from './settings';
 import { BUSINESS_HOURS, DAY_MS, HOUR_MS, localDateKey, localHour, MINUTE_MS, startOfLocalDay } from './time';
-import type { Branch, Counter, DemoState, HistoryRow, ServiceCode, Ticket } from './types';
+import type { Branch, Counter, DemoState, HistoryRow, QueueSettings, ServiceCode, Ticket } from './types';
 
 /**
  * Synthetic demo data (R12.1–R12.2). Everything here is fictional: branch
@@ -11,7 +12,7 @@ import type { Branch, Counter, DemoState, HistoryRow, ServiceCode, Ticket } from
  * and tickets carry no personal data (SR-1, SR-3).
  */
 
-export const DEMO_STATE_VERSION = 2;
+export const DEMO_STATE_VERSION = 3;
 export const HISTORY_DAYS = 28;
 export const DEFAULT_SEED = 20261202;
 
@@ -38,11 +39,17 @@ function buildCounters(branch: Branch, random: Random): Counter[] {
   const count = randomInt(random, 3, 5);
   return Array.from({ length: count }, (_, i) => {
     const planned = COUNTER_PLAN[i] ?? 'pawning';
+    const service = branch.services.includes(planned) ? planned : 'pawning';
+    // Most tellers are cross-trained for one more service.
+    const others = branch.services.filter((s) => s !== service);
+    const capabilities: ServiceCode[] =
+      random() < 0.7 && others.length > 0 ? [service, others[Math.floor(random() * others.length)] as ServiceCode] : [service];
     return {
       id: `${branch.id}-c${i + 1}`,
       branchId: branch.id,
       label: `Counter ${i + 1}`,
-      service: branch.services.includes(planned) ? planned : 'pawning',
+      service,
+      capabilities,
       isOpen: i < 3 || random() > 0.4,
       staffName: STAFF_LABELS[i] ?? `Teller ${i + 1}`,
       currentTicketId: null,
@@ -77,7 +84,7 @@ type Draft = Omit<Ticket, 'number' | 'displayNumber'>;
  * Outside business hours a short recent queue is still generated so the demo
  * is never empty.
  */
-function buildToday(branch: Branch, counters: Counter[], now: number, random: Random): Draft[] {
+function buildToday(branch: Branch, counters: Counter[], settings: QueueSettings, now: number, random: Random): Draft[] {
   const drafts: Draft[] = [];
   const dayStart = startOfLocalDay(now);
   const weekday = new Date(now).getDay();
@@ -115,7 +122,7 @@ function buildToday(branch: Branch, counters: Counter[], now: number, random: Ra
         const createdAt = Math.min(now - MINUTE_MS, w.start + random() * w.minutes * MINUTE_MS);
         const t = draft(service, createdAt);
         const calledAt = createdAt + randomInt(random, 2, 25) * MINUTE_MS;
-        const completedAt = calledAt + sampleServiceMinutes(random, service) * MINUTE_MS;
+        const completedAt = calledAt + sampleServiceMinutes(random, branch.serviceMinutes?.[service] ?? settings.serviceMinutes[service]) * MINUTE_MS;
         if (completedAt < now) {
           drafts.push({ ...t, status: random() < NO_SHOW_PROBABILITY ? 'no-show' : 'served', calledAt, completedAt });
         } else if (calledAt < now) {
@@ -130,7 +137,9 @@ function buildToday(branch: Branch, counters: Counter[], now: number, random: Ra
   // Put in-progress customers on matching open counters; the rest finished just now.
   const inProgress = drafts.filter((d) => d.status === 'waiting' && d.calledAt !== null).sort((a, b) => (a.calledAt ?? 0) - (b.calledAt ?? 0));
   for (const d of inProgress) {
-    const counter = counters.find((c) => c.isOpen && !c.currentTicketId && c.service === d.service);
+    const counter =
+      counters.find((c) => c.isOpen && !c.currentTicketId && c.service === d.service) ??
+      counters.find((c) => c.isOpen && !c.currentTicketId && c.capabilities.includes(d.service));
     if (counter) {
       d.status = 'serving';
       d.counterId = counter.id;
@@ -157,6 +166,7 @@ function numberTickets(drafts: Draft[], lastNumbers: Record<string, number>): Ti
 
 export function createDemoState(now: number, seed = DEFAULT_SEED): DemoState {
   const random = createRandom(seed);
+  const settings = defaultQueueSettings();
   const branches: Branch[] = DEMO_BRANCHES.map((b) => ({ ...b, demandFactor: Math.round((0.7 + random() * 0.7) * 100) / 100 }));
   const counters: Counter[] = [];
   const drafts: Draft[] = [];
@@ -164,12 +174,13 @@ export function createDemoState(now: number, seed = DEFAULT_SEED): DemoState {
   for (const branch of branches) {
     const branchCounters = buildCounters(branch, random);
     history.push(...buildHistory(branch, now, random));
-    drafts.push(...buildToday(branch, branchCounters, now, random));
+    drafts.push(...buildToday(branch, branchCounters, settings, now, random));
     counters.push(...branchCounters);
   }
   const lastNumbers: Record<string, number> = {};
   return {
     version: DEMO_STATE_VERSION,
+    settings,
     branches,
     counters,
     tickets: numberTickets(drafts, lastNumbers),

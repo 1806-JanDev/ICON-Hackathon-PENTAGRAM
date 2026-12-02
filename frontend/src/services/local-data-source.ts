@@ -1,12 +1,15 @@
 import {
+  asStaff,
   cancelTicket,
   callNext,
+  counterQueue,
   completeCurrent,
   createDemoState,
   createRandom,
   DEMO_STATE_VERSION,
   joinQueue,
   markNoShow,
+  setCounterCapabilities,
   setCounterOpen,
   setCounterService,
   simulateTick,
@@ -18,15 +21,22 @@ import {
   toForecastView,
   toOverviewRow,
   toRecommendations,
+  toServiceSettings,
   toStaffTicketView,
   toTicketView,
   transferCurrent,
+  updateBranchServiceMinutes,
+  updateTicketStatus,
   waitingTickets,
   type DemoState,
   type Random,
   type Result,
   type ServiceCode,
+  type StaffActor,
+  type StaffPermission,
   type UpdateCounterRequest,
+  type UpdateServiceSettingsRequest,
+  type UpdateTicketStatusRequest,
 } from '@branchpulse/shared';
 import { DataSourceError, type DataSource } from './data-source';
 import { newId, newToken } from './ids';
@@ -40,6 +50,13 @@ export interface LocalDataSourceOptions {
   persist?: boolean;
   clock?: () => number;
   random?: Random;
+  /**
+   * The signed-in staff member. Without one, staff calls act as a demo branch
+   * manager of the branch being changed; real sign-in arrives with Cognito
+   * (tasks.md, task 23). Either way every staff change is authorized by the
+   * shared domain rules, as the Lambda handlers will do.
+   */
+  actor?: StaffActor;
 }
 
 /**
@@ -52,11 +69,13 @@ export class LocalDataSource implements DataSource {
   private readonly clock: () => number;
   private readonly random: Random;
   private lastTickAt = 0;
+  private readonly actor: StaffActor | undefined;
 
   constructor(options: LocalDataSourceOptions = {}) {
     this.persist = options.persist ?? true;
     this.clock = options.clock ?? Date.now;
     this.random = options.random ?? createRandom(Math.floor(Math.random() * 2 ** 31));
+    this.actor = options.actor;
     this.state = options.initialState ?? (this.persist ? load() : null) ?? createDemoState(this.clock());
   }
 
@@ -74,6 +93,12 @@ export class LocalDataSource implements DataSource {
     if (!result.ok) throw new DataSourceError(result.code, result.error);
     this.commit(result.state);
     return result.value;
+  }
+
+  /** Runs a staff change only if the actor may make it at this branch. */
+  private asStaff<T>(branchId: string, permission: StaffPermission, operation: (state: DemoState) => Result<T>): T {
+    const actor = this.actor ?? { role: 'branch-manager', branchId };
+    return this.apply(asStaff(this.state, actor, permission, branchId, operation));
   }
 
   private branch(branchId: string) {
@@ -138,39 +163,64 @@ export class LocalDataSource implements DataSource {
     return this.state.counters.filter((c) => c.branchId === branchId).map((c) => toCounterView(this.state, c));
   }
 
+  /** Applies every requested change at once, so a failure leaves the counter unchanged. */
   async updateCounter(branchId: string, counterId: string, body: UpdateCounterRequest) {
     const counter = this.counter(branchId, counterId);
-    if (body.service !== undefined && body.service !== counter.service) {
-      this.apply(setCounterService(this.state, counterId, body.service));
-    }
-    if (body.isOpen !== undefined && body.isOpen !== counter.isOpen) {
-      this.apply(setCounterOpen(this.state, counterId, body.isOpen));
-    }
+    this.asStaff(branchId, 'counter:configure', (start) => {
+      let result: Result<unknown> = { ok: true, state: start, value: null };
+      const step = (change: (s: DemoState) => Result<unknown>) => {
+        if (result.ok) result = change(result.state);
+      };
+      if (body.capabilities !== undefined) step((s) => setCounterCapabilities(s, counterId, body.capabilities ?? []));
+      if (body.service !== undefined && body.service !== counter.service) step((s) => setCounterService(s, counterId, body.service ?? counter.service));
+      if (body.isOpen !== undefined && body.isOpen !== counter.isOpen) step((s) => setCounterOpen(s, counterId, body.isOpen ?? counter.isOpen));
+      return result;
+    });
     return this.counterView(counterId);
   }
 
   async callNext(branchId: string, counterId: string) {
     this.counter(branchId, counterId);
-    this.apply(callNext(this.state, counterId, this.clock()));
+    this.asStaff(branchId, 'counter:operate', (s) => callNext(s, counterId, this.clock()));
     return this.counterView(counterId);
   }
 
   async complete(branchId: string, counterId: string) {
     this.counter(branchId, counterId);
-    this.apply(completeCurrent(this.state, counterId, this.clock()));
+    this.asStaff(branchId, 'counter:operate', (s) => completeCurrent(s, counterId, this.clock()));
     return this.counterView(counterId);
   }
 
   async noShow(branchId: string, counterId: string) {
     this.counter(branchId, counterId);
-    this.apply(markNoShow(this.state, counterId, this.clock()));
+    this.asStaff(branchId, 'counter:operate', (s) => markNoShow(s, counterId, this.clock()));
     return this.counterView(counterId);
   }
 
   async transfer(branchId: string, counterId: string, toService: ServiceCode) {
     this.counter(branchId, counterId);
-    const ticket = this.apply(transferCurrent(this.state, counterId, toService));
+    const ticket = this.asStaff(branchId, 'counter:operate', (s) => transferCurrent(s, counterId, toService));
     return { counter: this.counterView(counterId), ticket: toStaffTicketView(ticket) };
+  }
+
+  async counterQueue(branchId: string, counterId: string) {
+    return counterQueue(this.state, this.counter(branchId, counterId)).map(toStaffTicketView);
+  }
+
+  async updateTicketStatus(branchId: string, ticketId: string, body: UpdateTicketStatusRequest) {
+    const exists = this.state.tickets.some((t) => t.id === ticketId && t.branchId === branchId);
+    if (!exists) throw new DataSourceError('NOT_FOUND', 'Ticket not found.');
+    const ticket = this.asStaff(branchId, 'ticket:update', (s) => updateTicketStatus(s, ticketId, body.status, this.clock()));
+    return toStaffTicketView(ticket);
+  }
+
+  async getServiceSettings(branchId: string) {
+    return toServiceSettings(this.state, this.branch(branchId));
+  }
+
+  async updateServiceSettings(branchId: string, body: UpdateServiceSettingsRequest) {
+    this.asStaff(branchId, 'settings:update', (s) => updateBranchServiceMinutes(s, branchId, body.serviceMinutes));
+    return toServiceSettings(this.state, this.branch(branchId));
   }
 
   async queue(branchId: string, service: ServiceCode) {

@@ -20,7 +20,7 @@ describe('demand model', () => {
 
   it('samples service times around the service default', () => {
     const random = createRandom(3);
-    const samples = Array.from({ length: 2000 }, () => sampleServiceMinutes(random, 'bills-payment')).sort((a, b) => a - b);
+    const samples = Array.from({ length: 2000 }, () => sampleServiceMinutes(random, 3)).sort((a, b) => a - b);
     expect(samples[1000]).toBeGreaterThan(2.7);
     expect(samples[1000]).toBeLessThan(3.3);
   });

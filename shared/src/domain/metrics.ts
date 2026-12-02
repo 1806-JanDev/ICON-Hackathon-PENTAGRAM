@@ -1,5 +1,5 @@
-import { getService } from './services';
 import { waitingTickets } from './queue';
+import { configuredServiceMinutes } from './settings';
 import { businessHourList, localHour, MINUTE_MS, startOfLocalDay } from './time';
 import { estimateWaitMinutes, pulseLevelFor } from './wait-time';
 import type { DemoState, PulseLevel, ServiceCode, Ticket } from './types';
@@ -11,7 +11,7 @@ export const ROLLING_MIN_SAMPLES = 5;
 /**
  * Average minutes per customer for a service at a branch: the mean of
  * tickets completed in the last 2 hours when there are at least 5, otherwise
- * the service default.
+ * the configured duration (branch override or network setting).
  */
 export function averageServiceMinutes(state: DemoState, branchId: string, service: ServiceCode, now: number): number {
   const since = now - ROLLING_WINDOW_MINUTES * MINUTE_MS;
@@ -27,14 +27,33 @@ export function averageServiceMinutes(state: DemoState, branchId: string, servic
         t.completedAt <= now,
     )
     .map((t) => ((t.completedAt ?? 0) - (t.calledAt ?? 0)) / MINUTE_MS);
-  if (samples.length < ROLLING_MIN_SAMPLES) return getService(service).avgServiceMinutes;
+  if (samples.length < ROLLING_MIN_SAMPLES) return configuredServiceMinutes(state, branchId, service);
   const mean = samples.reduce((a, b) => a + b, 0) / samples.length;
   return Math.max(1, Math.round(mean * 10) / 10);
 }
 
-export interface ServicePulse {
+export interface ServiceCapacity {
+  /** Open counters whose primary service is this one. */
+  primaryCounters: number;
+  /** Open counters that can also handle this service as a backup. */
+  backupCounters: number;
+  /** primary + backup × backupCapacityShare; used for wait estimates. */
+  effectiveCounters: number;
+}
+
+/** How much open counter capacity a service has (design.md section 7). */
+export function serviceCapacity(state: DemoState, branchId: string, service: ServiceCode): ServiceCapacity {
+  const open = state.counters.filter((c) => c.branchId === branchId && c.isOpen);
+  const primaryCounters = open.filter((c) => c.service === service).length;
+  const backupCounters = open.filter((c) => c.service !== service && c.capabilities.includes(service)).length;
+  const effective = primaryCounters + backupCounters * state.settings.backupCapacityShare;
+  return { primaryCounters, backupCounters, effectiveCounters: Math.round(effective * 100) / 100 };
+}
+
+export interface ServicePulse extends ServiceCapacity {
   service: ServiceCode;
   waiting: number;
+  /** Same as primaryCounters; kept for the API contract. */
   openCounters: number;
   avgServiceMinutes: number;
   estimatedWaitMinutes: number | null;
@@ -53,15 +72,18 @@ export interface BranchPulse {
 
 export function servicePulse(state: DemoState, branchId: string, service: ServiceCode, now: number): ServicePulse {
   const waiting = waitingTickets(state, branchId, service).length;
-  const openCounters = state.counters.filter(
-    (c) => c.branchId === branchId && c.service === service && c.isOpen,
-  ).length;
+  const capacity = serviceCapacity(state, branchId, service);
   const avg = averageServiceMinutes(state, branchId, service, now);
-  const estimatedWaitMinutes = estimateWaitMinutes({ peopleAhead: waiting, openCounters, avgServiceMinutes: avg });
+  const estimatedWaitMinutes = estimateWaitMinutes({
+    peopleAhead: waiting,
+    openCounters: capacity.effectiveCounters,
+    avgServiceMinutes: avg,
+  });
   return {
     service,
     waiting,
-    openCounters,
+    openCounters: capacity.primaryCounters,
+    ...capacity,
     avgServiceMinutes: avg,
     estimatedWaitMinutes,
     level: pulseLevelFor(estimatedWaitMinutes),
@@ -78,7 +100,7 @@ export function branchPulse(state: DemoState, branchId: string, now: number): Br
   // Worst open service sets the level; a line with customers but no counter
   // makes the branch at least busy (design.md 7).
   let level: PulseLevel = pulseLevelFor(maxWaitMinutes);
-  if (services.some((s) => s.waiting > 0 && s.openCounters === 0) && LEVEL_RANK[level] < LEVEL_RANK.busy) {
+  if (services.some((s) => s.waiting > 0 && s.effectiveCounters === 0) && LEVEL_RANK[level] < LEVEL_RANK.busy) {
     level = 'busy';
   }
   return {
@@ -106,7 +128,7 @@ export function ticketPosition(state: DemoState, ticket: Ticket, now: number): T
     position: index + 1,
     estimatedWaitMinutes: estimateWaitMinutes({
       peopleAhead: index,
-      openCounters: pulse.openCounters,
+      openCounters: pulse.effectiveCounters,
       avgServiceMinutes: pulse.avgServiceMinutes,
     }),
   };

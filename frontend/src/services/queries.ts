@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
-import type { ServiceCode, UpdateCounterRequest } from '@branchpulse/shared';
+import type { ServiceCode, UpdateCounterRequest, UpdateServiceSettingsRequest, UpdateTicketStatusRequest } from '@branchpulse/shared';
 import { FORECAST_REFRESH_MS } from './DataProvider';
 import { useDataSource } from './data-context';
 import { getDeviceId } from './device-id';
@@ -12,7 +12,8 @@ export const queryKeys = {
   ticket: (token: string) => ['ticket', token] as const,
   deviceTickets: (deviceId: string) => ['device-tickets', deviceId] as const,
   counters: (branchId: string) => ['counters', branchId] as const,
-  queue: (branchId: string, service: ServiceCode) => ['queue', branchId, service] as const,
+  counterQueue: (branchId: string, counterId: string) => ['counter-queue', branchId, counterId] as const,
+  serviceSettings: (branchId: string) => ['service-settings', branchId] as const,
   dashboard: (branchId: string) => ['dashboard', branchId] as const,
   forecast: (branchId: string) => ['forecast', branchId] as const,
   recommendations: (branchId: string) => ['recommendations', branchId] as const,
@@ -49,13 +50,18 @@ export function useCounters(branchId: string | undefined) {
   });
 }
 
-export function useQueue(branchId: string | undefined, service: ServiceCode | undefined) {
+/** Waiting customers in the order this counter will call them (service-aware). */
+export function useCounterQueue(branchId: string, counterId: string) {
   const source = useDataSource();
   return useQuery({
-    queryKey: queryKeys.queue(branchId ?? '', service ?? 'pawning'),
-    queryFn: () => source.queue(branchId ?? '', service ?? 'pawning'),
-    enabled: Boolean(branchId && service),
+    queryKey: queryKeys.counterQueue(branchId, counterId),
+    queryFn: () => source.counterQueue(branchId, counterId),
   });
+}
+
+export function useServiceSettings(branchId: string) {
+  const source = useDataSource();
+  return useQuery({ queryKey: queryKeys.serviceSettings(branchId), queryFn: () => source.getServiceSettings(branchId) });
 }
 
 export function useDashboard(branchId: string | undefined) {
@@ -124,6 +130,19 @@ export function useCounterAction(branchId: string) {
       }
     },
   });
+}
+
+export function useUpdateTicketStatus(branchId: string) {
+  const source = useDataSource();
+  return useMutation({
+    mutationFn: ({ ticketId, status }: { ticketId: string; status: UpdateTicketStatusRequest['status'] }) =>
+      source.updateTicketStatus(branchId, ticketId, { status }),
+  });
+}
+
+export function useUpdateServiceSettings(branchId: string) {
+  const source = useDataSource();
+  return useMutation({ mutationFn: (body: UpdateServiceSettingsRequest) => source.updateServiceSettings(branchId, body) });
 }
 
 export function useDemoReset() {
