@@ -1,0 +1,12 @@
+node_modules/
+dist/
+coverage/
+.env
+.env.*
+!.env.example
+*.pem
+*.log
+.DS_Store
+amplify/#current-cloud-backend
+.aws-sam/
+cdk.out/
