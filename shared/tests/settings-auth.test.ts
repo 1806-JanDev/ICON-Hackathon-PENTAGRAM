@@ -52,6 +52,8 @@ describe('staff authorization', () => {
     expect(can(manager, 'recommendation:approve')).toBe(true);
     expect(can(teller, 'recommendation:approve')).toBe(false);
     expect(can(area, 'recommendation:approve')).toBe(false);
+    expect(can(manager, 'whatif:run')).toBe(true);
+    expect(can(teller, 'whatif:run')).toBe(false);
   });
 
   it('limits branch staff to their branch and area managers to their regions', () => {

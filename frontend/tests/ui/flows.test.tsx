@@ -205,3 +205,33 @@ describe('teller service-aware queue', () => {
     expect(await screen.findByRole('button', { name: /Call next \(P-001\)/ })).toBeInTheDocument();
   });
 });
+
+describe('what-if simulator', () => {
+  it('compares opening a closed counter with the current set-up', async () => {
+    const user = userEvent.setup();
+    const state = emptyState([counter({ id: 'c1', staffId: 's1' }), counter({ id: 'c2', label: 'Counter 2', isOpen: false })]);
+    state.staff = [
+      { id: 's1', branchId: 'b1', label: 'Teller One', qualifications: ['pawning'], onBreak: false },
+      { id: 's2', branchId: 'b1', label: 'Teller Two', qualifications: ['pawning'], onBreak: false },
+    ];
+    renderApp('/manager/what-if?branch=b1', state);
+    await user.click(await screen.findByRole('switch', { name: 'Counter 2 open in B' }));
+    await user.selectOptions(screen.getByLabelText('Counter 2 teller in B'), 's2');
+    expect(screen.getByText('Changed in B')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Run simulation' }));
+    expect(await screen.findByText('Counter 2: open with Teller Two, serving Pawning.')).toBeInTheDocument();
+    expect(screen.getByRole('table', { name: 'Scenario A compared with scenario B' })).toBeInTheDocument();
+    expect(screen.getByText('Queue clearance time')).toBeInTheDocument();
+    expect(screen.getByText(/same simulated customers in each run/)).toBeInTheDocument();
+  });
+
+  it('shows why a plan is refused', async () => {
+    const user = userEvent.setup();
+    const state = emptyState([counter({ id: 'c1', staffId: 's1' }), counter({ id: 'c2', label: 'Counter 2', isOpen: false })]);
+    state.staff = [{ id: 's1', branchId: 'b1', label: 'Teller One', qualifications: ['pawning'], onBreak: false }];
+    renderApp('/manager/what-if?branch=b1', state);
+    await user.click(await screen.findByRole('switch', { name: 'Counter 2 open in B' }));
+    await user.click(screen.getByRole('button', { name: 'Run simulation' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Counter 2: an open counter needs a teller.');
+  });
+});

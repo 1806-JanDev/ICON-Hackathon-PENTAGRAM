@@ -1,5 +1,12 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
-import type { IntervalMinutes, ServiceCode, UpdateCounterRequest, UpdateServiceSettingsRequest, UpdateTicketStatusRequest } from '@branchpulse/shared';
+import type {
+  IntervalMinutes,
+  ServiceCode,
+  UpdateCounterRequest,
+  UpdateServiceSettingsRequest,
+  UpdateTicketStatusRequest,
+  WhatIfRequest,
+} from '@branchpulse/shared';
 import { FORECAST_REFRESH_MS } from './DataProvider';
 import { useDataSource } from './data-context';
 import { getDeviceId } from './device-id';
@@ -97,6 +104,12 @@ export function useStaff(branchId: string) {
 export function useApproveRecommendation(branchId: string) {
   const source = useDataSource();
   return useMutation({ mutationFn: (recommendationId: string) => source.approveRecommendation(branchId, recommendationId) });
+}
+
+/** Runs the what-if comparison. Read-only, so it is a mutation only to run on demand. */
+export function useWhatIf(branchId: string) {
+  const source = useDataSource();
+  return useMutation({ mutationFn: (body: WhatIfRequest) => source.whatIf(branchId, body) });
 }
 
 export function useOverview() {

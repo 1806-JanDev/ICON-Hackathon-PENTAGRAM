@@ -3,6 +3,7 @@ import { branchMetrics, branchPulse, ticketPosition, type BranchPulse } from './
 import { predictBranch } from './domain/prediction';
 import { recommendActions, type Recommendation } from './domain/recommendations';
 import { counterOfStaff, staffStatus } from './domain/workforce';
+import type { WhatIfResult } from './domain/whatif';
 import { configuredServiceMinutes } from './domain/settings';
 import type { Branch, Counter, DemoState, Ticket } from './domain/types';
 import type {
@@ -17,6 +18,7 @@ import type {
   StaffView,
   StaffTicketView,
   TicketView,
+  WhatIfView,
 } from './schemas';
 
 /**
@@ -222,4 +224,9 @@ export function toServiceSettings(state: DemoState, branch: Branch): ServiceSett
       networkMinutes: state.settings.serviceMinutes[service],
     })),
   };
+}
+
+/** What-if result for the API: the domain result with an ISO timestamp. */
+export function toWhatIfView(result: WhatIfResult): WhatIfView {
+  return { ...result, generatedAt: iso(result.generatedAt) };
 }

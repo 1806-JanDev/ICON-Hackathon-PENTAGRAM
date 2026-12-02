@@ -86,7 +86,7 @@ describe.each(cases)('%s schema', (_name, schema, valid, invalid) => {
 
 describe('API_ROUTES', () => {
   it('covers every route in design.md section 5', () => {
-    expect(Object.keys(s.API_ROUTES)).toHaveLength(26);
+    expect(Object.keys(s.API_ROUTES)).toHaveLength(27);
   });
 
   it('wraps data in an envelope', () => {

@@ -16,6 +16,8 @@ import type {
   UpdateCounterRequest,
   UpdateServiceSettingsRequest,
   UpdateTicketStatusRequest,
+  WhatIfRequest,
+  WhatIfView,
 } from '@branchpulse/shared';
 
 /**
@@ -51,6 +53,8 @@ export interface DataSource {
   /** Branch managers only. Re-checks the advice and staff training before applying. */
   approveRecommendation(branchId: string, recommendationId: string): Promise<{ recommendation: RecommendationView; counter: CounterView }>;
   listStaff(branchId: string): Promise<StaffView[]>;
+  /** Branch managers only. Read-only: compares current counters (A) with a proposed plan (B) on the same simulated customers. */
+  whatIf(branchId: string, body: WhatIfRequest): Promise<WhatIfView>;
   regionOverview(): Promise<OverviewRow[]>;
 
   demoReset(seed?: number): Promise<{ seed: number }>;

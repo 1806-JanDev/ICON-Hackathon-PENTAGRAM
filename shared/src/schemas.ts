@@ -289,6 +289,89 @@ export const StaffViewSchema = z
   })
   .strict();
 
+// ---------- What-if simulator (D13) ----------
+
+export const CounterPlanSchema = z
+  .object({
+    counterId: CounterIdSchema,
+    isOpen: z.boolean(),
+    service: ServiceCodeSchema,
+    capabilities: z.array(ServiceCodeSchema).min(1).max(5),
+    staffId: z.string().regex(/^[a-z0-9-]{1,60}$/, 'Invalid staff id').nullable(),
+  })
+  .strict();
+
+export const WhatIfRequestSchema = z
+  .object({
+    horizonMinutes: z.union([z.literal(60), z.literal(120), z.literal(180)]).optional(),
+    scenarioB: z.array(CounterPlanSchema).min(1).max(20),
+  })
+  .strict();
+
+const ServiceMinutesMap = z.record(ServiceCodeSchema, z.number().nonnegative());
+
+const ScenarioResultSchema = z
+  .object({
+    metrics: z
+      .object({
+        avgWaitMinutes: Minutes,
+        p90WaitMinutes: Minutes,
+        maxWaitMinutes: Minutes,
+        clearanceMinutes: Minutes.nullable(),
+        servedInHorizon: z.number().nonnegative(),
+        throughputPerHour: z.number().nonnegative(),
+        unserved: z.number().nonnegative(),
+        utilization: z.number().nonnegative().nullable(),
+        openCounters: Count,
+      })
+      .strict(),
+    counters: z.array(
+      z
+        .object({
+          counterId: CounterIdSchema,
+          label: z.string(),
+          staffLabel: z.string().nullable(),
+          isOpen: z.boolean(),
+          service: ServiceCodeSchema,
+          served: z.number().nonnegative(),
+          busyMinutesByService: ServiceMinutesMap,
+          utilization: z.number().nonnegative().nullable(),
+        })
+        .strict(),
+    ),
+    services: z.array(
+      z
+        .object({ service: ServiceCodeSchema, customers: z.number().nonnegative(), avgWaitMinutes: Minutes.nullable(), unserved: z.number().nonnegative() })
+        .strict(),
+    ),
+    queueTimeline: z.array(z.number().nonnegative()),
+  })
+  .strict();
+
+export const WhatIfResultSchema = z
+  .object({
+    branchId: BranchIdSchema,
+    generatedAt: IsoDateTime,
+    startsAt: z.string().regex(/^\d{2}:\d{2}$/),
+    offHours: z.boolean(),
+    horizonMinutes: z.union([z.literal(60), z.literal(120), z.literal(180)]),
+    runs: Count,
+    seed: Count,
+    customersPerRun: z.number().nonnegative(),
+    alreadyWaiting: Count,
+    expectedArrivals: ServiceMinutesMap,
+    changes: z.array(z.string()),
+    a: ScenarioResultSchema,
+    b: ScenarioResultSchema,
+    bWaitLowerRuns: Count,
+    bWaitHigherRuns: Count,
+    summary: z.array(z.string()),
+    assumptions: z.array(z.string()).min(1),
+    warnings: z.array(z.object({ counterId: CounterIdSchema.nullable(), severity: z.enum(['error', 'warning']), message: z.string() }).strict()),
+    disclaimer: z.string().min(1),
+  })
+  .strict();
+
 export const OverviewRowSchema = z
   .object({
     branchId: BranchIdSchema,
@@ -386,6 +469,7 @@ export const API_ROUTES = {
   forecast: { method: 'GET', path: '/v1/branches/{branchId}/forecast', params: BranchParamsSchema, query: ForecastQuerySchema, response: ForecastSchema },
   recommendations: { method: 'GET', path: '/v1/branches/{branchId}/recommendations', params: BranchParamsSchema, response: z.array(RecommendationSchema) },
   approveRecommendation: { method: 'POST', path: '/v1/branches/{branchId}/recommendations/{recommendationId}/approve', params: RecommendationParamsSchema, response: z.object({ recommendation: RecommendationSchema, counter: CounterViewSchema }).strict() },
+  whatIf: { method: 'POST', path: '/v1/branches/{branchId}/what-if', params: BranchParamsSchema, body: WhatIfRequestSchema, response: WhatIfResultSchema },
   listStaff: { method: 'GET', path: '/v1/branches/{branchId}/staff', params: BranchParamsSchema, response: z.array(StaffViewSchema) },
   regionOverview: { method: 'GET', path: '/v1/regions/overview', response: z.array(OverviewRowSchema) },
   demoReset: { method: 'POST', path: '/v1/demo/reset', body: DemoResetRequestSchema, response: DemoResetResponseSchema },
@@ -412,4 +496,7 @@ export type Dashboard = z.infer<typeof DashboardSchema>;
 export type ForecastView = z.infer<typeof ForecastSchema>;
 export type RecommendationView = z.infer<typeof RecommendationSchema>;
 export type OverviewRow = z.infer<typeof OverviewRowSchema>;
+export type CounterPlanView = z.infer<typeof CounterPlanSchema>;
+export type WhatIfRequest = z.infer<typeof WhatIfRequestSchema>;
+export type WhatIfView = z.infer<typeof WhatIfResultSchema>;
 export type ErrorEnvelope = z.infer<typeof ErrorEnvelopeSchema>;

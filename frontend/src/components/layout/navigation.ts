@@ -38,6 +38,7 @@ export const NAV_SECTIONS: NavSection[] = [
     description: 'Live branch dashboard and multi-branch overview',
     links: [
       { to: '/manager', label: 'Branch dashboard', end: true },
+      { to: '/manager/what-if', label: 'What-if' },
       { to: '/manager/branches', label: 'All branches' },
     ],
   },

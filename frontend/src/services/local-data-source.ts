@@ -1,6 +1,7 @@
 import {
   approveRecommendation,
   asStaff,
+  authorize,
   can,
   cancelTicket,
   callNext,
@@ -14,6 +15,7 @@ import {
   setCounterCapabilities,
   setCounterOpen,
   setCounterService,
+  simulateWhatIf,
   simulateTick,
   ticketsForDevice,
   toBranchDetail,
@@ -28,6 +30,7 @@ import {
   toStaffTicketView,
   toStaffViews,
   toTicketView,
+  toWhatIfView,
   transferCurrent,
   updateBranchServiceMinutes,
   updateTicketStatus,
@@ -42,6 +45,7 @@ import {
   type UpdateCounterRequest,
   type UpdateServiceSettingsRequest,
   type UpdateTicketStatusRequest,
+  type WhatIfRequest,
 } from '@branchpulse/shared';
 import { DataSourceError, type DataSource } from './data-source';
 import { newId, newToken } from './ids';
@@ -262,6 +266,16 @@ export class LocalDataSource implements DataSource {
   async listStaff(branchId: string) {
     this.branch(branchId);
     return toStaffViews(this.state, branchId);
+  }
+
+  async whatIf(branchId: string, body: WhatIfRequest) {
+    const branch = this.branch(branchId);
+    const denied = authorize(this.actorFor(branchId), 'whatif:run', branch);
+    if (denied) throw new DataSourceError(denied.code, denied.error);
+    // Read-only: the simulation never changes the branch.
+    const result = simulateWhatIf(this.state, branchId, body.scenarioB, this.clock(), { horizonMinutes: body.horizonMinutes });
+    if (!result.ok) throw new DataSourceError(result.code, result.error);
+    return toWhatIfView(result.value);
   }
 
   async regionOverview() {
