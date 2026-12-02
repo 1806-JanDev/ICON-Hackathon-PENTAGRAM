@@ -1,4 +1,4 @@
-import type { BranchForecast } from './forecast';
+import type { BranchPrediction } from './prediction';
 import type { BranchPulse } from './metrics';
 import { getService } from './services';
 import type { Counter, ServiceCode } from './types';
@@ -28,14 +28,14 @@ function hourLabel(hour: number): string {
   return `${hour % 12 === 0 ? 12 : hour % 12} ${suffix}`;
 }
 
-export function recommend(pulse: BranchPulse, forecast: BranchForecast | null, counters: Counter[]): Recommendation[] {
+export function recommend(pulse: BranchPulse, forecast: BranchPrediction | null, counters: Counter[]): Recommendation[] {
   const used = new Set<string>();
   const out: Recommendation[] = [];
   const waitingFor = (s: ServiceCode) => pulse.services.find((p) => p.service === s)?.waiting ?? 0;
   /** Customers this counter could call right now. */
   const backlogFor = (c: Counter) => c.capabilities.reduce((sum, s) => sum + waitingFor(s), 0);
   const nextHourNeed = (s: ServiceCode) => {
-    const hours = forecast?.services.find((f) => f.service === s)?.hours ?? [];
+    const hours = forecast?.services.find((f) => f.service === s)?.intervals ?? [];
     return hours[1] ?? hours[0];
   };
 
@@ -88,11 +88,12 @@ export function recommend(pulse: BranchPulse, forecast: BranchForecast | null, c
   }
   // Rule 2: coming peak in the next hour.
   for (const f of forecast?.services ?? []) {
-    const next = f.hours[1];
+    const next = f.intervals[1];
+    const open = f.basis.effectiveCounters;
     // Ignore trickles under one customer an hour: not worth a counter.
-    if (!next || next.expectedArrivals < MIN_PEAK_ARRIVALS || next.countersNeeded <= f.openCounters) continue;
+    if (!next || next.expectedArrivals < MIN_PEAK_ARRIVALS || next.countersNeeded <= open) continue;
     if (out.some((r) => r.service === f.service)) continue;
-    const add = Math.ceil(next.countersNeeded - f.openCounters);
+    const add = Math.ceil(next.countersNeeded - open);
     out.push({
       id: `peak-${f.service}`,
       priority: 2,

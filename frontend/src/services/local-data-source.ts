@@ -29,6 +29,7 @@ import {
   updateTicketStatus,
   waitingTickets,
   type DemoState,
+  type IntervalMinutes,
   type Random,
   type Result,
   type ServiceCode,
@@ -233,9 +234,9 @@ export class LocalDataSource implements DataSource {
     return toDashboard(this.state, branchId, this.clock());
   }
 
-  async forecast(branchId: string) {
+  async forecast(branchId: string, intervalMinutes: IntervalMinutes = 60) {
     this.branch(branchId);
-    return toForecastView(this.state, branchId, this.clock());
+    return toForecastView(this.state, branchId, this.clock(), intervalMinutes);
   }
 
   async recommendations(branchId: string) {

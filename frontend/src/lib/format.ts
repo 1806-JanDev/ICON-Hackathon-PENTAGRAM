@@ -38,3 +38,13 @@ export const PULSE_LABELS: Record<PulseLevel, string> = {
 export function cx(...classes: Array<string | false | null | undefined>): string {
   return classes.filter(Boolean).join(' ');
 }
+
+/** "13:30" → "1:30 PM"; whole hours drop the minutes ("1 PM"). */
+export function formatClockTime(hhmm: string): string {
+  const [h = 0, m = 0] = hhmm.split(':').map(Number);
+  return m === 0 ? formatHour(h) : `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+}
+
+export function formatPercent(ratio: number | null): string {
+  return ratio === null ? '—' : `${Math.round(ratio * 100)}%`;
+}

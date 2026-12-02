@@ -2,6 +2,7 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { createDemoState } from '@branchpulse/shared';
+import { LocalDataSource } from '@/services/local-data-source';
 import { counter, emptyState } from '../fixtures';
 import { renderApp } from './renderApp';
 
@@ -149,6 +150,21 @@ describe('manager dashboard', () => {
     await user.click(within(group).getByRole('button', { name: /Bills/ }));
     expect(await screen.findByText('Counter 1 services updated.')).toBeInTheDocument();
     expect(await screen.findByText('+1 backup')).toBeInTheDocument();
+  });
+});
+
+describe('prediction engine on the manager dashboard', () => {
+  it('switches to 30-minute intervals and explains the method', async () => {
+    const user = userEvent.setup();
+    const nineAm = new Date(2026, 11, 2, 9, 0).getTime();
+    const state = createDemoState(nineAm, 1);
+    const branchId = state.branches[0]!.id;
+    renderApp(`/manager?branch=${branchId}`, new LocalDataSource({ initialState: state, persist: false, clock: () => nineAm }));
+    expect(await screen.findByText(/Not trained on or validated against real Cebuana data/)).toBeInTheDocument();
+    await user.selectOptions(await screen.findByLabelText('Time interval'), '30');
+    expect(await screen.findByRole('list', { name: /arrivals per 30 minutes/ })).toBeInTheDocument();
+    await user.click(screen.getByText('How this is calculated'));
+    expect(screen.getByText('Wait = people ahead x service minutes / effective counters.')).toBeVisible();
   });
 });
 

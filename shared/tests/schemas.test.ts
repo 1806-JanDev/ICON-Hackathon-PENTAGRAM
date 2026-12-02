@@ -14,6 +14,20 @@ const ticketView = {
   status: 'waiting', source: 'app', createdAt: ISO, calledAt: null, completedAt: null, position: 3, estimatedWaitMinutes: 18, counterLabel: null,
 };
 
+const forecast = {
+  generatedAt: ISO, intervalMinutes: 60, confidence: 'normal', disclaimer: 'Synthetic demo data.',
+  services: [{
+    service: 'pawning', confidence: 'normal', now: { waiting: 2, estimatedWaitMinutes: 9 },
+    totals: { expectedArrivals: 7.5, workloadMinutes: 85.5, peakUtilization: 0.6, peakStart: '12:00' },
+    basis: {
+      arrivalSource: 'branch-history', historyDays: 28, sameWeekdayWeight: 3, todayExpected: 16, todayActual: 18, todayRatio: 1.13,
+      serviceMinutes: 9, serviceMinutesSource: 'network', primaryCounters: 1, backupCounters: 1, effectiveCounters: 1.5, startQueue: 2,
+    },
+    explanation: ['Arrivals: ...'],
+    intervals: [{ start: '12:00', expectedArrivals: 7.5, projectedQueue: 2, projectedWaitMinutes: 12, workloadMinutes: 85.5, utilization: 0.6, load: 'normal', countersNeeded: 2 }],
+  }],
+};
+
 /** [name, schema, valid example, invalid example]. Each also gets an unknown-field check. */
 const cases: Array<[string, ZodTypeAny, Record<string, unknown>, Record<string, unknown>]> = [
   ['listBranches query', s.ListBranchesQuerySchema, { region: 'ncr' }, { region: 'mars' }],
@@ -44,9 +58,8 @@ const cases: Array<[string, ZodTypeAny, Record<string, unknown>, Record<string, 
   ['Dashboard', s.DashboardSchema,
     { pulse, today: { servedToday: 3, noShowsToday: 0, avgWaitMinutes: 5, avgServiceMinutes: 4, hourly: [{ hour: 9, served: 3, arrivals: 4 }] }, counters: [counterView] },
     { pulse, today: { servedToday: -1, noShowsToday: 0, avgWaitMinutes: null, avgServiceMinutes: null, hourly: [] }, counters: [] }],
-  ['Forecast', s.ForecastSchema,
-    { generatedAt: ISO, confidence: 'normal', hours: [{ hour: 12, service: 'pawning', expectedArrivals: 7.5, projectedQueue: 2, projectedWaitMinutes: 18, countersNeeded: 2 }] },
-    { generatedAt: 'yesterday', confidence: 'normal', hours: [] }],
+  ['Forecast', s.ForecastSchema, forecast, { ...forecast, intervalMinutes: 45 }],
+  ['forecast query', s.ForecastQuerySchema, { interval: '30' }, { interval: '20' }],
   ['Recommendation', s.RecommendationSchema,
     { id: 'r1', priority: 1, kind: 'open-counter', message: 'Open Counter 4', service: 'pawning', counterId: 'ceb-06-c4' },
     { id: 'r1', priority: 4, kind: 'open-counter', message: 'x', service: 'pawning' }],

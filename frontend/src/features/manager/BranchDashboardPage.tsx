@@ -15,7 +15,7 @@ import {
 } from '@/components/ui';
 import { formatHour, formatMinutes, formatWait } from '@/lib/format';
 import { errorMessage } from '@/services/data-source';
-import { useBranches, useCounterAction, useDashboard, useForecast, useRecommendations, type CounterAction } from '@/services/queries';
+import { useBranches, useCounterAction, useDashboard, useRecommendations, type CounterAction } from '@/services/queries';
 import { BranchPicker } from '../shared/BranchPicker';
 import { CapabilityPicker } from '../shared/CapabilityPicker';
 import { QueryState } from '../shared/QueryState';
@@ -42,7 +42,6 @@ interface DashboardProps {
 
 function Dashboard({ branches, branch, onBranch }: DashboardProps) {
   const dashboard = useDashboard(branch.id);
-  const forecast = useForecast(branch.id);
   const recommendations = useRecommendations(branch.id);
   const action = useCounterAction(branch.id);
   const { notify } = useToast();
@@ -71,8 +70,6 @@ function Dashboard({ branches, branch, onBranch }: DashboardProps) {
       </div>
       <QueryState query={dashboard} loadingLabel="Loading dashboard">
         {(d) => {
-          const openCounters: Record<string, number> = {};
-          for (const s of d.pulse.services) openCounters[s.service] = s.openCounters;
           const currentHour = formatHour(new Date().getHours());
           return (
             <div className="space-y-6">
@@ -141,7 +138,7 @@ function Dashboard({ branches, branch, onBranch }: DashboardProps) {
                 </Card>
               </div>
 
-              <ForecastPanel forecast={forecast.data} services={branch.services} openCounters={openCounters} />
+              <ForecastPanel branchId={branch.id} services={branch.services} />
 
               <Card>
                 <CardHeader

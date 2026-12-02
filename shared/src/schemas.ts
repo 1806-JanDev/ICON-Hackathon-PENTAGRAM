@@ -175,22 +175,66 @@ export const DashboardSchema = z
   })
   .strict();
 
+const ClockTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Expected HH:MM');
+export const IntervalMinutesSchema = z.union([z.literal(15), z.literal(30), z.literal(60)]);
+export const LoadLevelSchema = z.enum(['idle', 'low', 'normal', 'busy', 'overloaded', 'unstaffed']);
+const Ratio = z.number().nonnegative();
+
+/** Query string for the prediction engine; the interval arrives as text. */
+export const ForecastQuerySchema = z
+  .object({ interval: z.coerce.number().pipe(IntervalMinutesSchema).optional() })
+  .strict();
+
+export const PredictedIntervalSchema = z
+  .object({
+    start: ClockTime,
+    expectedArrivals: Ratio,
+    projectedQueue: Count,
+    projectedWaitMinutes: Minutes.nullable(),
+    workloadMinutes: Minutes,
+    utilization: Ratio.nullable(),
+    load: LoadLevelSchema,
+    countersNeeded: Count,
+  })
+  .strict();
+
+export const ServicePredictionSchema = z
+  .object({
+    service: ServiceCodeSchema,
+    confidence: z.enum(['normal', 'low']),
+    now: z.object({ waiting: Count, estimatedWaitMinutes: Minutes.nullable() }).strict(),
+    totals: z
+      .object({ expectedArrivals: Ratio, workloadMinutes: Minutes, peakUtilization: Ratio.nullable(), peakStart: ClockTime.nullable() })
+      .strict(),
+    basis: z
+      .object({
+        arrivalSource: z.enum(['branch-history', 'network-history']),
+        historyDays: Count,
+        sameWeekdayWeight: Ratio,
+        todayExpected: Ratio,
+        todayActual: Count,
+        todayRatio: Ratio,
+        serviceMinutes: Minutes,
+        serviceMinutesSource: z.enum(['branch', 'network']),
+        primaryCounters: Count,
+        backupCounters: Count,
+        effectiveCounters: Ratio,
+        startQueue: Count,
+      })
+      .strict(),
+    explanation: z.array(z.string()),
+    intervals: z.array(PredictedIntervalSchema),
+  })
+  .strict();
+
+/** Prediction engine output (docs/prediction-engine.md). */
 export const ForecastSchema = z
   .object({
     generatedAt: IsoDateTime,
+    intervalMinutes: IntervalMinutesSchema,
     confidence: z.enum(['normal', 'low']),
-    hours: z.array(
-      z
-        .object({
-          hour: Hour,
-          service: ServiceCodeSchema,
-          expectedArrivals: z.number().nonnegative(),
-          projectedQueue: Count,
-          projectedWaitMinutes: Minutes.nullable(),
-          countersNeeded: Count,
-        })
-        .strict(),
-    ),
+    disclaimer: z.string().min(1),
+    services: z.array(ServicePredictionSchema),
   })
   .strict();
 
@@ -298,7 +342,7 @@ export const API_ROUTES = {
   getServiceSettings: { method: 'GET', path: '/v1/branches/{branchId}/settings', params: BranchParamsSchema, response: ServiceSettingsSchema },
   updateServiceSettings: { method: 'PATCH', path: '/v1/branches/{branchId}/settings', params: BranchParamsSchema, body: UpdateServiceSettingsRequestSchema, response: ServiceSettingsSchema },
   dashboard: { method: 'GET', path: '/v1/branches/{branchId}/dashboard', params: BranchParamsSchema, response: DashboardSchema },
-  forecast: { method: 'GET', path: '/v1/branches/{branchId}/forecast', params: BranchParamsSchema, response: ForecastSchema },
+  forecast: { method: 'GET', path: '/v1/branches/{branchId}/forecast', params: BranchParamsSchema, query: ForecastQuerySchema, response: ForecastSchema },
   recommendations: { method: 'GET', path: '/v1/branches/{branchId}/recommendations', params: BranchParamsSchema, response: z.array(RecommendationSchema) },
   regionOverview: { method: 'GET', path: '/v1/regions/overview', response: z.array(OverviewRowSchema) },
   demoReset: { method: 'POST', path: '/v1/demo/reset', body: DemoResetRequestSchema, response: DemoResetResponseSchema },
