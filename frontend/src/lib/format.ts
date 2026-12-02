@@ -1,0 +1,40 @@
+import type { PulseLevel } from '@/domain/types';
+
+export function formatWait(minutes: number | null): string {
+  if (minutes === null) return 'No counter open';
+  if (minutes === 0) return 'No wait';
+  if (minutes < 60) return `~${minutes} min`;
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return m === 0 ? `~${h} hr` : `~${h} hr ${m} min`;
+}
+
+export function formatMinutes(value: number | null): string {
+  return value === null ? '—' : `${value} min`;
+}
+
+export function formatClock(timestamp: number): string {
+  return new Date(timestamp).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' });
+}
+
+export function minutesSince(timestamp: number, now: number): number {
+  return Math.max(0, Math.floor((now - timestamp) / 60_000));
+}
+
+export function formatHour(hour: number): string {
+  const suffix = hour < 12 ? 'AM' : 'PM';
+  const h = hour % 12 === 0 ? 12 : hour % 12;
+  return `${h} ${suffix}`;
+}
+
+export const PULSE_LABELS: Record<PulseLevel, string> = {
+  calm: 'Calm',
+  busy: 'Busy',
+  crowded: 'Crowded',
+  closed: 'Closed',
+};
+
+/** Joins class names, skipping falsy values. */
+export function cx(...classes: Array<string | false | null | undefined>): string {
+  return classes.filter(Boolean).join(' ');
+}
