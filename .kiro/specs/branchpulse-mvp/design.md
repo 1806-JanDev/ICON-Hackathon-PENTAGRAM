@@ -319,7 +319,7 @@ estimateWait(peopleAhead, effectiveCounters, avgServiceMin) =
 
 ## 8. Forecasting algorithm (D5)
 
-Goal: expected arrivals per service for each remaining business hour today, and the projected queue/wait if staffing stays the same (R8).
+Goal: expected arrivals per service for each remaining interval of today, and the projected queue, wait, workload and counter utilisation if staffing stays the same (R8). Synthetic data only; no accuracy claim about real branches.
 
 **Inputs:** `HIST` arrivals `a(d, h, s)` for the last 28 days `d`, hour `h`, service `s`; current queue `Q₀(s)`; open counters `C(s)`; average service minutes `m(s)`.
 
@@ -341,6 +341,15 @@ Q(h+1) = max(0, Q(h) + forecast(h, s) − μ(s))
 projectedWait(h) = estimateWait(Q(h), C(s), m(s))
 countersNeeded(h) = ceil( forecast(h, s) × m(s) / (60 × 0.85) )   # 85% target utilisation
 ```
+**Step 4 — per-interval outputs (prediction engine).** The same steps run per interval `I` ∈ {15, 30, 60} minutes (`GET /forecast?interval=`, default 60). An hour's forecast is split evenly over its intervals; in the current hour each interval gets `min(usual share, remaining / intervals left)`. `C(s)` is the effective counter capacity (section 7) and `m(s)` the configured service minutes. Per interval:
+```
+workloadMinutes = (Q + forecast) × m(s)
+utilization     = forecast × m(s) / (C(s) × I)        # null if C(s) = 0
+load            = low < 0.5 ≤ normal < 0.85 ≤ busy ≤ 1 < overloaded   (idle / unstaffed edge cases)
+countersNeeded  = ceil(forecast × m(s) / (I × 0.85))
+```
+Each service result returns its inputs (`basis`), a plain-English `explanation` and a disclaimer that the data is synthetic. Full method, assumptions and limitations: `docs/prediction-engine.md`.
+
 **Confidence:** `low` if fewer than 7 days of history for the service; then use the network-wide λ for that service (R8.3).
 
 **Complexity:** ≤ 1,400 history rows per branch, computed in the `insights-fn` in well under 50 ms; cached for 60 s.
